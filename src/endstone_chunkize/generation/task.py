@@ -7,6 +7,7 @@ from endstone_chunkize.generation.progress import RateTracker
 from endstone_chunkize.util.dimensions import normalizeDimensionName
 from endstone_chunkize.util.text import PREFIX, describeMessage, formatDuration, formatNumber
 
+AREA_NAMES = tuple(f"chunkize{index}" for index in range(10))
 FLUSH_TIMEOUT_SECONDS = 60
 FLUSH_READY_MARKERS = ("commands.save-all.success", "ready to be copied")
 LOAD_CHECK_SECONDS = 5.0
@@ -18,6 +19,7 @@ class AreaSlot:
         self.cellIndex = -1
         self.cell = None
         self.pending = set()
+        self.remaining = set()
         self.deadline = 0.0
         self.settleStart = 0.0
         self.active = False
@@ -107,6 +109,7 @@ class GenerationTask:
                 self.removeArea(slot)
             slot.active = False
             slot.pending.clear()
+            slot.remaining.clear()
             slot.settleStart = 0.0
         self.nextCell = self.watermark
         self.completedAhead.clear()
@@ -143,8 +146,7 @@ class GenerationTask:
             if slot.settleStart == 0.0:
                 slot.settleStart = now
                 return
-            elapsed = now - slot.settleStart
-            if elapsed < self.settings.settleMinSeconds:
+            if now - slot.settleStart < self.settings.settleSeconds:
                 return
             self.releaseSlot(slot)
             self.markComplete(slot.cellIndex)
@@ -153,16 +155,18 @@ class GenerationTask:
             return
         self.releaseSlot(slot)
         if slot.cellIndex in self.retriedCells:
-            self.skippedChunks += len(slot.pending)
+            self.skippedChunks += len(slot.remaining)
             self.plugin.logger.warning(
-                f"Batch {slot.cellIndex} timed out twice, skipping {len(slot.pending)} chunks"
+                f"Batch {slot.cellIndex} timed out twice, skipping {len(slot.remaining)} chunks"
             )
             slot.pending.clear()
+            slot.remaining.clear()
             self.markComplete(slot.cellIndex)
             return
         self.retriedCells.add(slot.cellIndex)
         self.retryQueue.append(slot.cellIndex)
         slot.pending.clear()
+        slot.remaining.clear()
 
     def fillSlots(self, now):
         loaded = None
@@ -181,7 +185,8 @@ class GenerationTask:
             cell = self.plan.cells[cellIndex]
             if loaded is None:
                 loaded = self.loadedChunkSet()
-            pending = {coord for coord in cell.chunkCoords() if coord not in loaded}
+            pending = {coord for coord in cell.areaCoords() if coord not in loaded}
+            remaining = {coord for coord in cell.chunkCoords() if coord in pending}
             slot.cellIndex = cellIndex
             slot.cell = cell
             slot.deadline = now + self.settings.cellTimeoutSeconds
@@ -193,7 +198,8 @@ class GenerationTask:
             self.failStreak = 0
             self.takeNextCell()
             slot.pending = pending
-            alreadyLoaded = cell.chunkCount - len(pending)
+            slot.remaining = remaining
+            alreadyLoaded = cell.chunkCount - len(remaining)
             if alreadyLoaded:
                 self.chunksDone += alreadyLoaded
                 self.rate.record(alreadyLoaded)
@@ -314,11 +320,13 @@ class GenerationTask:
             return
         coord = (chunkX, chunkZ)
         for slot in self.slots:
-            if slot.active and coord in slot.pending:
-                slot.pending.discard(coord)
+            if not slot.active:
+                continue
+            slot.pending.discard(coord)
+            if coord in slot.remaining:
+                slot.remaining.discard(coord)
                 self.chunksDone += 1
                 self.rate.record(1)
-                return
 
     def loadedChunkSet(self):
         dimension = self.resolveDimension()
@@ -334,10 +342,10 @@ class GenerationTask:
 
     def addArea(self, slot):
         cell = slot.cell
-        minX = cell.minChunkX * 16
-        minZ = cell.minChunkZ * 16
-        maxX = cell.maxChunkX * 16 + 15
-        maxZ = cell.maxChunkZ * 16 + 15
+        minX = cell.areaMinChunkX * 16
+        minZ = cell.areaMinChunkZ * 16
+        maxX = cell.areaMaxChunkX * 16 + 15
+        maxZ = cell.areaMaxChunkZ * 16 + 15
         return self.dispatch(
             f"execute in {self.dimension} run tickingarea add {minX} 0 {minZ} {maxX} 0 {maxZ} {slot.name} true"
         )
@@ -346,8 +354,8 @@ class GenerationTask:
         self.dispatch(f"execute in {self.dimension} run tickingarea remove {slot.name}")
 
     def clearStaleAreas(self):
-        for index in range(10):
-            self.dispatch(f"execute in {self.dimension} run tickingarea remove chunkize{index}")
+        for name in AREA_NAMES:
+            self.dispatch(f"execute in {self.dimension} run tickingarea remove {name}")
 
     def commandSender(self):
         if self.quietSender is None:
@@ -375,6 +383,8 @@ class GenerationTask:
             "radius": self.plan.radius,
             "shape": self.plan.shape,
             "cellChunks": self.plan.cellChunks,
+            "edgeMargin": self.plan.edgeMargin,
+            "exclusionRadius": self.plan.exclusionRadius,
             "watermark": self.watermark,
             "skippedChunks": self.skippedChunks,
             "totalChunks": self.plan.totalChunks,
@@ -426,6 +436,10 @@ class GenerationTask:
             f"Center: {self.plan.centerX}, {self.plan.centerZ} | "
             f"Radius: {formatNumber(self.plan.radius)} | Shape: {self.plan.shape}"
         )
+        if self.plan.exclusionRadius:
+            lines.append(
+                f"CRABSMP mode: keeping {formatNumber(self.plan.exclusionRadius)} blocks around 0, 0 untouched"
+            )
         if self.skippedChunks:
             lines.append(f"Skipped chunks: {formatNumber(self.skippedChunks)}")
         return lines
@@ -440,6 +454,20 @@ class GenerationTask:
         )
 
 
+def clearAbandonedAreas(plugin):
+    sender = CommandSenderWrapper(
+        plugin.server.command_sender,
+        on_message=lambda message: None,
+        on_error=lambda message: None,
+    )
+    for dimension in ("overworld", "nether", "the_end"):
+        for name in AREA_NAMES:
+            try:
+                plugin.server.dispatch_command(sender, f"execute in {dimension} run tickingarea remove {name}")
+            except Exception:
+                return
+
+
 def buildTaskFromState(plugin, state):
     plan = GenerationPlan(
         state["centerX"],
@@ -447,6 +475,8 @@ def buildTaskFromState(plugin, state):
         state["radius"],
         state["shape"],
         state["cellChunks"],
+        state.get("edgeMargin", plugin.settings.edgeMargin),
+        state.get("exclusionRadius", 0),
     )
     return GenerationTask(
         plugin,

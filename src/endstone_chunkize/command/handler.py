@@ -142,13 +142,26 @@ def handleStart(plugin, sender, params):
         if shape not in ("square", "circle"):
             sendError(sender, "Shape must be square or circle")
             return True
-    plan = GenerationPlan(centerX, centerZ, radius, shape, plugin.settings.cellChunks)
+    plan = GenerationPlan(
+        centerX,
+        centerZ,
+        radius,
+        shape,
+        plugin.settings.cellChunks,
+        plugin.settings.edgeMargin,
+        plugin.settings.exclusionRadius,
+    )
+    if not plan.cells:
+        sendError(sender, "Nothing to generate, the whole area is inside the CRABSMP exclusion zone")
+        return True
     plugin.progressStore.clear()
     task = GenerationTask(plugin, plugin.settings, plan, dimension)
     plugin.generationTask = task
     task.start()
     sendInfo(sender, f"{ColorFormat.GREEN}Started pregenerating a {shape} of radius {formatNumber(radius)} around {centerX}, {centerZ} in {dimension}")
     sendInfo(sender, f"{formatNumber(plan.totalChunks)} chunks queued across {formatNumber(len(plan.cells))} batches in {plugin.settings.mode} mode, check /chunkize status anytime")
+    if plan.exclusionRadius:
+        sendInfo(sender, f"CRABSMP mode is on, everything within {formatNumber(plan.exclusionRadius)} blocks of 0, 0 is left untouched")
     plugin.logger.info(
         f"Generation started: {dimension}, radius {radius}, center {centerX} {centerZ}, "
         f"{plan.totalChunks} chunks"

@@ -4,7 +4,7 @@ from endstone.plugin import Plugin
 
 from endstone_chunkize.command.handler import handleCommand
 from endstone_chunkize.generation.progress import ProgressStore
-from endstone_chunkize.generation.task import buildTaskFromState
+from endstone_chunkize.generation.task import buildTaskFromState, clearAbandonedAreas
 from endstone_chunkize.settings import Settings
 
 
@@ -43,6 +43,7 @@ class ChunkizePlugin(Plugin):
         self.settings = Settings(str(self.data_folder))
         self.progressStore = ProgressStore(str(self.data_folder))
         self.register_events(self)
+        self.server.scheduler.run_task(self, self.clearAbandoned, delay=40)
         if self.settings.autoResume:
             self.server.scheduler.run_task(self, self.tryAutoResume, delay=100)
         self.logger.info("Chunkize enabled, made by ozz")
@@ -59,6 +60,10 @@ class ChunkizePlugin(Plugin):
         if command.name != "chunkize":
             return False
         return handleCommand(self, sender, args)
+
+    def clearAbandoned(self):
+        if self.generationTask is None:
+            clearAbandonedAreas(self)
 
     def tryAutoResume(self):
         if self.generationTask is not None:

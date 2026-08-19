@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.6
+
+- Fixed the missing and half generated chunks that showed up as black holes in the map. Bedrock does not finalize a chunk until its neighbours are loaded, so every chunk sitting on a batch edge was written unfinished. Batches now load a one chunk margin around themselves, configurable with edgeMargin, and only the interior is counted as done. In simulation this took the unfinalized share of a 15,876 chunk run from 29% to zero
+- Batches are now released once every chunk in the batch and its margin has loaded, rather than after a fixed wait, so a batch is held exactly as long as it needs and no longer
+- Added CRABSMP mode, a [crabsmp] section that keeps Chunkize from loading, generating or touching anything within crabsmpRadius blocks (400 by default) of x=0 z=0, including batch margins. Starting from 0 0 just begins outside the zone
+- Ticking areas left behind by a crash or a hard shutdown are cleared in every dimension on startup, instead of eating the world's ten area budget until someone removed them by hand
+- A chunk that finishes loading now clears from every batch waiting on it, so overlapping batches no longer time each other out
+- Skipped chunk counts only count chunks that were actually being generated, instead of including the margin
+- cellChunks is capped at 10 - 2 x edgeMargin so a batch and its margin always fit inside a ticking area
+- Removed settleMinSeconds, verifyGeneration and stampChunks, which the margin and the load check replace
+
 ## 1.0.3
 
 - Added a /chunkize config command that opens an in game pop up to pick a speed mode: light (~10 chunks/s), medium (~50 chunks/s) or intense (~150 chunks/s), medium is used by default until you choose. From the console use /chunkize config <light|medium|intense>

@@ -3,32 +3,30 @@ import tomllib
 
 DEFAULT_MODE = "medium"
 MODE_ORDER = ("light", "medium", "intense")
+AREA_CHUNK_LIMIT = 10
 
 MODE_PRESETS = {
     "light": {
         "cellChunks": 8,
-        "maxActiveAreas": 1,
-        "settleSeconds": 8,
-        "settleMinSeconds": 2,
+        "maxActiveAreas": 2,
+        "settleSeconds": 3,
         "checkIntervalTicks": 10,
         "targetMspt": 40.0,
         "flushIntervalChunks": 512,
     },
     "medium": {
-        "cellChunks": 10,
+        "cellChunks": 8,
         "maxActiveAreas": 6,
-        "settleSeconds": 8,
-        "settleMinSeconds": 1,
+        "settleSeconds": 2,
         "checkIntervalTicks": 5,
         "targetMspt": 45.0,
         "flushIntervalChunks": 512,
     },
     "intense": {
-        "cellChunks": 10,
+        "cellChunks": 8,
         "maxActiveAreas": 10,
-        "settleSeconds": 8,
-        "settleMinSeconds": 0,
-        "checkIntervalTicks": 5,
+        "settleSeconds": 1,
+        "checkIntervalTicks": 3,
         "targetMspt": 48.0,
         "flushIntervalChunks": 1024,
     },
@@ -45,8 +43,14 @@ DEFAULT_CONFIG = """
 # Speed mode: light, medium or intense. Easiest to change in game with /chunkize config.
 mode = "medium"
 minActiveAreas = 1
+edgeMargin = 1
 cellTimeoutSeconds = 60
 maxRadius = 50000
+
+[crabsmp]
+# Never load, generate or touch anything within crabsmpRadius blocks of x=0 z=0.
+enabled = false
+crabsmpRadius = 400
 
 [progress]
 autoResume = true
@@ -106,25 +110,33 @@ class Settings:
         except (OSError, tomllib.TOMLDecodeError):
             raw = {}
         generation = raw.get("generation", {})
+        crabsmp = raw.get("crabsmp", {})
         progress = raw.get("progress", {})
         mode = str(generation.get("mode", DEFAULT_MODE)).lower()
         if mode not in MODE_PRESETS:
             mode = DEFAULT_MODE
         self.mode = mode
         preset = MODE_PRESETS[mode]
-        self.cellChunks = clamp(int(generation.get("cellChunks", preset["cellChunks"])), 1, 10)
+        self.edgeMargin = clamp(int(generation.get("edgeMargin", 1)), 0, 4)
+        cellLimit = AREA_CHUNK_LIMIT - 2 * self.edgeMargin
+        self.cellChunks = clamp(int(generation.get("cellChunks", preset["cellChunks"])), 1, cellLimit)
         self.maxActiveAreas = clamp(int(generation.get("maxActiveAreas", preset["maxActiveAreas"])), 1, 10)
         self.minActiveAreas = clamp(int(generation.get("minActiveAreas", 1)), 1, self.maxActiveAreas)
         self.targetMspt = clamp(float(generation.get("targetMspt", preset["targetMspt"])), 10.0, 50.0)
         self.checkIntervalTicks = clamp(int(generation.get("checkIntervalTicks", preset["checkIntervalTicks"])), 1, 200)
         self.cellTimeoutSeconds = clamp(int(generation.get("cellTimeoutSeconds", 60)), 5, 3600)
         self.settleSeconds = clamp(int(generation.get("settleSeconds", preset["settleSeconds"])), 0, 600)
-        self.settleMinSeconds = clamp(int(generation.get("settleMinSeconds", preset["settleMinSeconds"])), 0, self.settleSeconds)
         self.maxRadius = clamp(int(generation.get("maxRadius", 50000)), 16, 1000000)
         self.flushIntervalChunks = clamp(int(generation.get("flushIntervalChunks", preset["flushIntervalChunks"])), 0, 1000000)
+        self.crabsmpMode = bool(crabsmp.get("enabled", False))
+        self.crabsmpRadius = clamp(int(crabsmp.get("crabsmpRadius", 400)), 0, 1000000)
         self.autoResume = bool(progress.get("autoResume", True))
         self.logIntervalSeconds = clamp(int(progress.get("logIntervalSeconds", 30)), 0, 3600)
         self.saveIntervalSeconds = clamp(int(progress.get("saveIntervalSeconds", 30)), 5, 3600)
+
+    @property
+    def exclusionRadius(self):
+        return self.crabsmpRadius if self.crabsmpMode else 0
 
 
 def applyMode(plugin, mode):

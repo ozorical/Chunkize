@@ -155,3 +155,44 @@ def test_governor_ramps_up_within_seconds(tmp_path, clock):
     history = plugin.world.area_history
     first_full = history.index(plugin.settings.max_active_areas)
     assert first_full <= 10 * 20
+
+
+def test_rewind_forgets_progress_and_skips_ahead_of_the_watermark(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    generation = make_task(plugin, radius=200)
+    generation.watermark = 2
+    generation.skipped = {0: 3, 4: 5}
+    generation.completed_ahead.add(5)
+    generation.rewind()
+    cells = generation.plan.cells
+    assert generation.skipped == {0: 3}
+    assert generation.skipped_chunks == 3
+    assert generation.chunks_done == cells[0].chunk_count + cells[1].chunk_count - 3
+    assert generation.next_cell == 2
+    assert not generation.completed_ahead
+
+
+def test_skipped_batches_survive_a_restart(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    generation = make_task(plugin, radius=200)
+    generation.watermark = 2
+    generation.skipped = {1: 4}
+    generation.save_state(user_paused=True)
+    resumed = build_task_from_state(plugin, plugin.progress_store.load())
+    cells = resumed.plan.cells
+    assert resumed.skipped == {1: 4}
+    assert resumed.skipped_chunks == 4
+    assert resumed.chunks_done + resumed.skipped_chunks == cells[0].chunk_count + cells[1].chunk_count
+
+
+def test_progress_saved_before_skipped_cells_existed_still_loads(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    generation = make_task(plugin, radius=200)
+    generation.watermark = 2
+    generation.save_state(user_paused=True)
+    state = plugin.progress_store.load()
+    del state["skippedCells"]
+    state["skippedChunks"] = 7
+    resumed = build_task_from_state(plugin, state)
+    assert resumed.skipped == {}
+    assert resumed.skipped_chunks == 7

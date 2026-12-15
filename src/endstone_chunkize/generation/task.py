@@ -30,7 +30,7 @@ class AreaSlot:
 
 
 class GenerationTask:
-    def __init__(self, plugin, settings, plan, dimension, watermark=0, skipped_chunks=0):
+    def __init__(self, plugin, settings, plan, dimension, watermark=0, skipped=None, skipped_before=0):
         self.plugin = plugin
         self.settings = settings
         self.plan = plan
@@ -41,9 +41,10 @@ class GenerationTask:
         self.retry_queue = []
         self.retried_cells = set()
         self.retry_counted = {}
+        self.skipped = dict(skipped or {})
+        self.skipped_before = skipped_before
+        self.chunks_done = 0
         self.slots = [AreaSlot(f"chunkize{index}") for index in range(settings.max_active_areas)]
-        self.chunks_done = sum(cell.chunk_count for cell in plan.cells[:watermark])
-        self.skipped_chunks = skipped_chunks
         self.settle_ticks = settings.settle_seconds * TICKS_PER_SECOND
         self.timeout_ticks = settings.cell_timeout_seconds * TICKS_PER_SECOND
         self.rate = RateTracker()
@@ -61,6 +62,7 @@ class GenerationTask:
         self.started_at = time.monotonic()
         self.last_save = time.monotonic()
         self.last_log = time.monotonic()
+        self.rewind()
 
     def new_governor(self):
         return Governor(self.settings.min_active_areas, self.settings.max_active_areas, self.settings.target_mspt)
@@ -73,16 +75,24 @@ class GenerationTask:
     def finished(self):
         return self.watermark >= len(self.plan.cells)
 
-    def start(self):
-        if self.task is not None:
-            return
-        self.paused = False
+    @property
+    def skipped_chunks(self):
+        return self.skipped_before + sum(self.skipped.values())
+
+    def rewind(self):
         self.next_cell = self.watermark
         self.completed_ahead.clear()
         self.retry_queue.clear()
         self.retried_cells.clear()
         self.retry_counted.clear()
-        self.chunks_done = sum(cell.chunk_count for cell in self.plan.cells[: self.watermark])
+        self.skipped = {index: count for index, count in self.skipped.items() if index < self.watermark}
+        self.chunks_done = sum(cell.chunk_count for cell in self.plan.cells[: self.watermark]) - self.skipped_chunks
+
+    def start(self):
+        if self.task is not None:
+            return
+        self.paused = False
+        self.rewind()
         self.governor = self.new_governor()
         self.next_load_check = self.ticks + LOAD_CHECK_TICKS
         self.next_area_attempt = self.ticks
@@ -117,11 +127,7 @@ class GenerationTask:
             slot.pending.clear()
             slot.remaining.clear()
             slot.counted = set()
-        self.next_cell = self.watermark
-        self.completed_ahead.clear()
-        self.retry_queue.clear()
-        self.retried_cells.clear()
-        self.retry_counted.clear()
+        self.rewind()
 
     def tick(self):
         self.ticks += 1
@@ -159,7 +165,7 @@ class GenerationTask:
         self.release_slot(slot)
         if slot.cell_index in self.retried_cells:
             skipped = slot.cell.chunk_count - len(slot.counted)
-            self.skipped_chunks += skipped
+            self.skipped[slot.cell_index] = skipped
             self.plugin.logger.warning(f"Batch {slot.cell_index} timed out twice, skipping {skipped} chunks")
             slot.pending.clear()
             slot.remaining.clear()
@@ -364,6 +370,7 @@ class GenerationTask:
                 "exclusionRadius": self.plan.exclusion_radius,
                 "watermark": self.watermark,
                 "skippedChunks": self.skipped_chunks,
+                "skippedCells": {str(index): count for index, count in self.skipped.items()},
                 "totalChunks": self.plan.total_chunks,
                 "chunksDone": self.chunks_done,
                 "userPaused": user_paused,
@@ -444,11 +451,13 @@ def build_task_from_state(plugin, state):
         state.get("edgeMargin", plugin.settings.edge_margin),
         state.get("exclusionRadius", 0),
     )
+    skipped = {int(index): count for index, count in state.get("skippedCells", {}).items()}
     return GenerationTask(
         plugin,
         plugin.settings,
         plan,
         state["dimension"],
         watermark=state.get("watermark", 0),
-        skipped_chunks=state.get("skippedChunks", 0),
+        skipped=skipped,
+        skipped_before=state.get("skippedChunks", 0) - sum(skipped.values()),
     )

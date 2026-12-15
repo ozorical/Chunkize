@@ -6,6 +6,7 @@ from endstone_chunkize.command.handler import handle_command
 from endstone_chunkize.generation.progress import ProgressStore
 from endstone_chunkize.generation.task import build_task_from_state, clear_abandoned_areas
 from endstone_chunkize.settings import Settings
+from endstone_chunkize.util.console import Console
 
 
 class ChunkizePlugin(Plugin):
@@ -37,11 +38,13 @@ class ChunkizePlugin(Plugin):
         super().__init__()
         self.settings = None
         self.progress_store = None
+        self.console = None
         self.generation_task = None
 
     def on_enable(self):
         self.settings = Settings(str(self.data_folder))
         self.progress_store = ProgressStore(str(self.data_folder))
+        self.console = Console(self.server)
         self.register_events(self)
         self.server.scheduler.run_task(self, self.clear_abandoned, delay=40)
         if self.settings.auto_resume:

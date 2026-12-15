@@ -1,0 +1,124 @@
+import types
+
+import pytest
+import simulation
+
+from endstone_chunkize.generation import progress, task
+from endstone_chunkize.generation.plan import GenerationPlan
+from endstone_chunkize.generation.task import GenerationTask, build_task_from_state
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    state = types.SimpleNamespace(now=1000.0)
+    fake = types.SimpleNamespace(monotonic=lambda: state.now)
+    monkeypatch.setattr(task, "time", fake)
+    monkeypatch.setattr(progress, "time", fake)
+    return state
+
+
+def make_plugin(tmp_path, clock, **world_options):
+    world = simulation.World(**world_options)
+    plugin = simulation.Plugin(tmp_path, world)
+    original_step = plugin.step
+
+    def step():
+        clock.now += 0.05
+        original_step()
+
+    plugin.step = step
+    return plugin
+
+
+def make_task(plugin, radius=300, shape="square", center=(0, 0), exclusion=0):
+    settings = plugin.settings
+    plan = GenerationPlan(center[0], center[1], radius, shape, settings.cell_chunks, settings.edge_margin, exclusion)
+    return GenerationTask(plugin, settings, plan, "overworld")
+
+
+def interior_chunks(plan):
+    return {coord for cell in plan.cells for coord in cell.chunk_coords()}
+
+
+def test_full_run_generates_every_chunk(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    generation = make_task(plugin)
+    assert plugin.run(generation)
+    assert interior_chunks(generation.plan) <= plugin.world.ever_loaded
+    assert generation.chunks_done == generation.plan.total_chunks
+    assert generation.skipped_chunks == 0
+    assert plugin.world.areas == {}
+    assert plugin.world.largest_area <= simulation.AREA_CHUNK_LIMIT
+    assert plugin.progress_store.load() is None
+    assert plugin.server.broadcasts
+
+
+def test_circle_with_exclusion_zone_never_touches_the_zone(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    generation = make_task(plugin, radius=900, shape="circle", exclusion=400)
+    assert plugin.run(generation)
+    zone = range(-400 >> 4, (400 >> 4) + 1)
+    assert not any(x in zone and z in zone for x, z in plugin.world.ever_loaded)
+    assert interior_chunks(generation.plan) <= plugin.world.ever_loaded
+
+
+def test_retried_batch_is_not_counted_twice(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    plugin.settings.cell_timeout_seconds = 5
+    generation = make_task(plugin, radius=200)
+    first_cell = generation.plan.cells[0]
+    plugin.world.slow_first_load[(first_cell.min_chunk_x, first_cell.min_chunk_z)] = 150
+    assert plugin.run(generation)
+    assert 0 in generation.retried_cells
+    assert generation.chunks_done == generation.plan.total_chunks
+    assert generation.skipped_chunks == 0
+
+
+def test_stuck_chunks_are_skipped_and_reported(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    plugin.settings.cell_timeout_seconds = 5
+    generation = make_task(plugin, radius=200)
+    first_cell = generation.plan.cells[0]
+    stuck = (first_cell.min_chunk_x, first_cell.min_chunk_z)
+    plugin.world.stalled.add(stuck)
+    assert plugin.run(generation)
+    assert generation.skipped_chunks == 1
+    assert generation.chunks_done + generation.skipped_chunks == generation.plan.total_chunks
+    assert any("timed out twice" in line for _, line in plugin.logger.lines)
+
+
+def test_world_at_its_area_limit_still_finishes(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock, foreign_areas=7)
+    generation = make_task(plugin)
+    assert plugin.run(generation)
+    assert generation.chunks_done == generation.plan.total_chunks
+    assert interior_chunks(generation.plan) <= plugin.world.ever_loaded
+
+
+def test_paused_run_resumes_from_saved_progress(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    generation = make_task(plugin, radius=400)
+    plugin.generation_task = generation
+    plugin.world.listener = generation.on_chunk_load
+    generation.start()
+    for _ in range(400):
+        plugin.step()
+    generation.pause(by_user=True)
+    for _ in range(5):
+        plugin.step()
+    assert plugin.world.areas == {}
+    state = plugin.progress_store.load()
+    assert state["userPaused"] is True
+    assert 0 < state["watermark"] < len(generation.plan.cells)
+
+    resumed = build_task_from_state(plugin, state)
+    assert plugin.run(resumed)
+    assert resumed.chunks_done == resumed.plan.total_chunks
+    assert interior_chunks(resumed.plan) <= plugin.world.ever_loaded
+
+
+def test_area_names_are_never_reused_in_the_same_tick(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    generation = make_task(plugin, radius=500)
+    assert plugin.run(generation)
+    assert plugin.world.name_conflicts == 0

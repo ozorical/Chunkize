@@ -17,7 +17,11 @@ keywords = ["endstone", "minecraft", "bedrock", "pregeneration", "chunks"]
 packages = ["src/endstone_chunkize"]
 
 [project.entry-points."endstone"]
-chunkize = "endstone_chunkize:ChunkizePlugin"
+chunkize = "endstone_chunkize.plugin:ChunkizePlugin"
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120

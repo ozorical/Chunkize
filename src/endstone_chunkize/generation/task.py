@@ -1,11 +1,9 @@
 import time
 
-from endstone.command import CommandSenderWrapper
-
 from endstone_chunkize.generation.plan import GenerationPlan
 from endstone_chunkize.generation.progress import RateTracker
 from endstone_chunkize.util.dimensions import normalize_dimension_name
-from endstone_chunkize.util.text import PREFIX, describe_message, format_duration, format_number
+from endstone_chunkize.util.text import PREFIX, format_duration, format_number
 
 AREA_NAMES = tuple(f"chunkize{index}" for index in range(10))
 FLUSH_TIMEOUT_SECONDS = 60
@@ -47,9 +45,6 @@ class GenerationTask:
         self.paused = False
         self.serial = 0
         self.fail_streak = 0
-        self.quiet_sender = None
-        self.command_errors = []
-        self.command_output = []
         self.chunks_since_flush = 0
         self.flushing = False
         self.flush_deadline = 0.0
@@ -308,7 +303,7 @@ class GenerationTask:
 
     def flush_ready(self):
         self.dispatch("save query")
-        text = " ".join(describe_message(message) for message in (*self.command_output, *self.command_errors)).lower()
+        text = self.plugin.console.text()
         return any(marker in text for marker in FLUSH_READY_MARKERS)
 
     def end_flush(self):
@@ -367,23 +362,8 @@ class GenerationTask:
         for name in AREA_NAMES:
             self.dispatch(f"execute in {self.dimension} run tickingarea remove {name}")
 
-    def command_sender(self):
-        if self.quiet_sender is None:
-            self.quiet_sender = CommandSenderWrapper(
-                self.plugin.server.command_sender,
-                on_message=self.command_output.append,
-                on_error=self.command_errors.append,
-            )
-        return self.quiet_sender
-
     def dispatch(self, command_line):
-        self.command_errors.clear()
-        self.command_output.clear()
-        try:
-            handled = self.plugin.server.dispatch_command(self.command_sender(), command_line)
-        except Exception:
-            return False
-        return handled and not self.command_errors
+        return self.plugin.console.run(command_line)
 
     def save_state(self, user_paused):
         self.plugin.progress_store.save(
@@ -465,17 +445,9 @@ class GenerationTask:
 
 
 def clear_abandoned_areas(plugin):
-    sender = CommandSenderWrapper(
-        plugin.server.command_sender,
-        on_message=lambda message: None,
-        on_error=lambda message: None,
-    )
     for dimension in ("overworld", "nether", "the_end"):
         for name in AREA_NAMES:
-            try:
-                plugin.server.dispatch_command(sender, f"execute in {dimension} run tickingarea remove {name}")
-            except Exception:
-                return
+            plugin.console.run(f"execute in {dimension} run tickingarea remove {name}")
 
 
 def build_task_from_state(plugin, state):

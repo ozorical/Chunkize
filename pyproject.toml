@@ -9,8 +9,8 @@ description = "Chunk pregeneration for Endstone servers"
 authors = [{ name = "ozz" }]
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.10"
-dependencies = ["endstone>=0.11", "tomli>=2.0; python_version < '3.11'"]
+requires-python = ">=3.11"
+dependencies = ["endstone>=0.11.17", "numpy"]
 keywords = ["endstone", "minecraft", "bedrock", "pregeneration", "chunks"]
 
 [tool.hatch.build.targets.wheel]
@@ -21,7 +21,7 @@ chunkize = "endstone_chunkize:ChunkizePlugin"
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "N", "I", "B", "UP"]

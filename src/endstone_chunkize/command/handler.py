@@ -177,6 +177,8 @@ def handle_start(plugin, sender, params):
             sender,
             f"CRABSMP mode is on, everything within {format_number(plan.exclusion_radius)} blocks of 0, 0 is left untouched",
         )
+    if plugin.settings.pause_while_players_online:
+        send_info(sender, "pauseWhilePlayersOnline is on, so generation runs while the server is empty")
     plugin.logger.info(
         f"Generation started: {dimension}, radius {radius}, center {center_x} {center_z}, {plan.total_chunks} chunks"
     )

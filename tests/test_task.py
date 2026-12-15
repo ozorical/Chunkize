@@ -5,7 +5,7 @@ import simulation
 
 from endstone_chunkize.generation import progress, task
 from endstone_chunkize.generation.plan import GenerationPlan
-from endstone_chunkize.generation.task import GenerationTask, build_task_from_state
+from endstone_chunkize.generation.task import PLAYER_CHECK_TICKS, GenerationTask, build_task_from_state
 from endstone_chunkize.settings import Settings, write_mode
 
 
@@ -196,3 +196,53 @@ def test_progress_saved_before_skipped_cells_existed_still_loads(tmp_path, clock
     resumed = build_task_from_state(plugin, state)
     assert resumed.skipped == {}
     assert resumed.skipped_chunks == 7
+
+
+def test_players_first_mode_waits_for_an_empty_server(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    plugin.settings.pause_while_players_online = True
+    plugin.settings.resume_delay_seconds = 5
+    plugin.server.online_players = ["ozz"]
+    generation = make_task(plugin, radius=300)
+    plugin.generation_task = generation
+    plugin.world.listener = generation.on_chunk_load
+    generation.start()
+    for _ in range(400):
+        plugin.step()
+    assert generation.waiting_for_players
+    assert not plugin.world.ever_loaded
+
+    plugin.server.online_players = []
+    for _ in range(90):
+        plugin.step()
+    assert generation.waiting_for_players
+    assert plugin.run(generation)
+    assert generation.chunks_done == generation.plan.total_chunks
+
+
+def test_players_first_mode_steps_aside_mid_run_and_finishes_exactly(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    plugin.settings.pause_while_players_online = True
+    plugin.settings.resume_delay_seconds = 2
+    generation = make_task(plugin, radius=500)
+    plugin.generation_task = generation
+    plugin.world.listener = generation.on_chunk_load
+    generation.start()
+    for _ in range(600):
+        plugin.step()
+    assert plugin.world.areas
+    plugin.server.online_players = ["ozz"]
+    for _ in range(PLAYER_CHECK_TICKS + 2):
+        plugin.step()
+    assert generation.waiting_for_players
+    assert plugin.world.areas == {}
+    adds_while_online = len(plugin.console.commands)
+    for _ in range(300):
+        plugin.step()
+    assert len(plugin.console.commands) == adds_while_online
+    assert plugin.progress_store.load()["userPaused"] is False
+
+    plugin.server.online_players = []
+    assert plugin.run(generation)
+    assert generation.chunks_done == generation.plan.total_chunks
+    assert interior_chunks(generation.plan) <= plugin.world.ever_loaded

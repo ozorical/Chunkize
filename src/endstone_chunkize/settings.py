@@ -30,8 +30,8 @@ MODE_PRESETS = {
 }
 
 MODE_RATES = {
-    "light": "10 chunks/s",
-    "medium": "50 chunks/s",
+    "light": "~10 chunks/s",
+    "medium": "~50 chunks/s",
     "intense": "~150 chunks/s",
 }
 
@@ -43,6 +43,9 @@ minActiveAreas = 1
 edgeMargin = 1
 cellTimeoutSeconds = 60
 maxRadius = 50000
+# Step aside while anyone is online, and carry on once the server has been empty for resumeDelaySeconds.
+pauseWhilePlayersOnline = false
+resumeDelaySeconds = 30
 
 [crabsmp]
 # Never load, generate or touch anything within crabsmpRadius blocks of x=0 z=0.
@@ -86,7 +89,7 @@ def write_mode(data_folder, mode):
             if not inserted and line.strip() == "[generation]":
                 rebuilt.append(f'mode = "{mode}"\n')
                 inserted = True
-        out = rebuilt if inserted else [f'mode = "{mode}"\n', *out]
+        out = rebuilt if inserted else [*out, f'\n[generation]\nmode = "{mode}"\n']
     try:
         with open(path, "w", encoding="utf-8") as file:
             file.writelines(out)
@@ -123,6 +126,8 @@ class Settings:
         self.cell_timeout_seconds = clamp(int(generation.get("cellTimeoutSeconds", 60)), 5, 3600)
         self.settle_seconds = clamp(int(generation.get("settleSeconds", preset["settleSeconds"])), 0, 600)
         self.max_radius = clamp(int(generation.get("maxRadius", 50000)), 16, 1000000)
+        self.pause_while_players_online = bool(generation.get("pauseWhilePlayersOnline", False))
+        self.resume_delay_seconds = clamp(int(generation.get("resumeDelaySeconds", 30)), 0, 3600)
         self.flush_interval_chunks = clamp(
             int(generation.get("flushIntervalChunks", preset["flushIntervalChunks"])), 0, 1000000
         )

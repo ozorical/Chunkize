@@ -13,6 +13,7 @@ FLUSH_QUERY_TICKS = 5
 FLUSH_READY_MARKERS = ("commands.save-all.success", "ready to be copied")
 LOAD_CHECK_TICKS = 40
 AREA_RETRY_TICKS = 20
+PLAYER_CHECK_TICKS = 20
 
 
 class AreaSlot:
@@ -59,6 +60,9 @@ class GenerationTask:
         self.next_flush_query = 0
         self.governor = self.new_governor()
         self.next_load_check = 0
+        self.waiting_for_players = False
+        self.empty_since = None
+        self.next_player_check = 0
         self.started_at = time.monotonic()
         self.last_save = time.monotonic()
         self.last_log = time.monotonic()
@@ -96,6 +100,9 @@ class GenerationTask:
         self.governor = self.new_governor()
         self.next_load_check = self.ticks + LOAD_CHECK_TICKS
         self.next_area_attempt = self.ticks
+        self.waiting_for_players = False
+        self.empty_since = None
+        self.next_player_check = self.ticks
         self.started_at = time.monotonic()
         self.last_save = time.monotonic()
         self.last_log = time.monotonic()
@@ -131,6 +138,11 @@ class GenerationTask:
 
     def tick(self):
         self.ticks += 1
+        if self.settings.pause_while_players_online and self.ticks >= self.next_player_check:
+            self.next_player_check = self.ticks + PLAYER_CHECK_TICKS
+            self.check_players()
+        if self.waiting_for_players:
+            return
         for slot in self.slots:
             if slot.active:
                 self.check_slot(slot)
@@ -153,6 +165,29 @@ class GenerationTask:
         if self.settings.log_interval_seconds > 0 and now - self.last_log >= self.settings.log_interval_seconds:
             self.last_log = now
             self.log_progress()
+
+    def check_players(self):
+        if self.plugin.server.online_players:
+            self.empty_since = None
+            if not self.waiting_for_players:
+                self.step_aside()
+            return
+        if not self.waiting_for_players:
+            return
+        if self.empty_since is None:
+            self.empty_since = self.ticks
+        if self.ticks - self.empty_since >= self.settings.resume_delay_seconds * TICKS_PER_SECOND:
+            self.waiting_for_players = False
+            self.empty_since = None
+            self.governor = self.new_governor()
+            self.next_load_check = self.ticks + LOAD_CHECK_TICKS
+            self.plugin.logger.info("The server is empty, generation carries on")
+
+    def step_aside(self):
+        self.release_slots()
+        self.waiting_for_players = True
+        self.save_state(user_paused=False)
+        self.plugin.logger.info("Players are online, generation waits until the server is empty")
 
     def check_slot(self, slot):
         if not slot.pending:
@@ -399,7 +434,13 @@ class GenerationTask:
             f"{PREFIX}{self.dimension} ({state})",
             f"Progress: {percent:.1f}% ({format_number(done)} / {format_number(total)} chunks)",
         ]
-        if self.running:
+        if self.waiting_for_players:
+            if self.empty_since is None:
+                lines.append("Waiting for every player to leave (pauseWhilePlayersOnline)")
+            else:
+                wait = self.settings.resume_delay_seconds - (self.ticks - self.empty_since) // TICKS_PER_SECOND
+                lines.append(f"The server is empty, carrying on in {format_duration(max(wait, 0))}")
+        elif self.running:
             speed = self.rate.per_second()
             if speed >= 0.1:
                 eta = format_duration(max(total - done, 0) / speed)

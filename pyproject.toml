@@ -18,3 +18,10 @@ packages = ["src/endstone_chunkize"]
 
 [project.entry-points."endstone"]
 chunkize = "endstone_chunkize:ChunkizePlugin"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "N", "I", "B", "UP"]

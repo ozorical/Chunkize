@@ -5,14 +5,14 @@ from collections import deque
 
 
 class ProgressStore:
-    def __init__(self, dataFolder):
-        self.path = os.path.join(dataFolder, "progress.json")
+    def __init__(self, data_folder):
+        self.path = os.path.join(data_folder, "progress.json")
 
     def load(self):
         if not os.path.isfile(self.path):
             return None
         try:
-            with open(self.path, "r", encoding="utf-8") as file:
+            with open(self.path, encoding="utf-8") as file:
                 state = json.load(file)
         except (OSError, ValueError):
             return None
@@ -34,8 +34,8 @@ class ProgressStore:
 
 
 class RateTracker:
-    def __init__(self, windowSeconds=120):
-        self.windowSeconds = windowSeconds
+    def __init__(self, window_seconds=120):
+        self.window_seconds = window_seconds
         self.samples = deque()
         self.total = 0
 
@@ -46,11 +46,11 @@ class RateTracker:
         self.trim(now)
 
     def trim(self, now):
-        while self.samples and now - self.samples[0][0] > self.windowSeconds:
+        while self.samples and now - self.samples[0][0] > self.window_seconds:
             _, old = self.samples.popleft()
             self.total -= old
 
-    def perSecond(self):
+    def per_second(self):
         now = time.monotonic()
         self.trim(now)
         if not self.samples:

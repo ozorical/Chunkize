@@ -3,11 +3,11 @@ from endstone import ColorFormat
 PREFIX = f"{ColorFormat.GOLD}[Chunkize]{ColorFormat.RESET} "
 
 
-def formatNumber(value):
+def format_number(value):
     return f"{value:,}"
 
 
-def describeMessage(message):
+def describe_message(message):
     text = getattr(message, "text", None)
     if text is None:
         return str(message)
@@ -15,7 +15,7 @@ def describeMessage(message):
     return " ".join([str(text), *(str(param) for param in params)])
 
 
-def formatDuration(seconds):
+def format_duration(seconds):
     seconds = int(seconds)
     hours, remainder = divmod(seconds, 3600)
     minutes, secs = divmod(remainder, 60)

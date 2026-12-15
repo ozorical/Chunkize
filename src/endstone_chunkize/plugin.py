@@ -2,9 +2,9 @@ from endstone.command import Command, CommandSender
 from endstone.event import ChunkLoadEvent, event_handler
 from endstone.plugin import Plugin
 
-from endstone_chunkize.command.handler import handleCommand
+from endstone_chunkize.command.handler import handle_command
 from endstone_chunkize.generation.progress import ProgressStore
-from endstone_chunkize.generation.task import buildTaskFromState, clearAbandonedAreas
+from endstone_chunkize.generation.task import build_task_from_state, clear_abandoned_areas
 from endstone_chunkize.settings import Settings
 
 
@@ -19,8 +19,8 @@ class ChunkizePlugin(Plugin):
                 "/chunkize (pause)<mode: ChunkizePause>",
                 "/chunkize (resume)<mode: ChunkizeResume>",
                 "/chunkize (cancel)<mode: ChunkizeCancel>",
-                "/chunkize (status)<mode: ChunkizeStatus>", 
-                "/chunkize (config)<mode: ChunkizeConfig>", 
+                "/chunkize (status)<mode: ChunkizeStatus>",
+                "/chunkize (config)<mode: ChunkizeConfig>",
             ],
             "permissions": ["chunkize.command"],
         }
@@ -36,48 +36,48 @@ class ChunkizePlugin(Plugin):
     def __init__(self):
         super().__init__()
         self.settings = None
-        self.progressStore = None
-        self.generationTask = None
+        self.progress_store = None
+        self.generation_task = None
 
     def on_enable(self):
         self.settings = Settings(str(self.data_folder))
-        self.progressStore = ProgressStore(str(self.data_folder))
+        self.progress_store = ProgressStore(str(self.data_folder))
         self.register_events(self)
-        self.server.scheduler.run_task(self, self.clearAbandoned, delay=40)
-        if self.settings.autoResume:
-            self.server.scheduler.run_task(self, self.tryAutoResume, delay=100)
+        self.server.scheduler.run_task(self, self.clear_abandoned, delay=40)
+        if self.settings.auto_resume:
+            self.server.scheduler.run_task(self, self.try_auto_resume, delay=100)
         self.logger.info("Chunkize enabled, made by ozz")
 
     def on_disable(self):
-        task = self.generationTask
+        task = self.generation_task
         if task is not None and task.running:
-            task.saveState(userPaused=False)
-            task.stopScheduler()
-            task.releaseSlots()
-        self.generationTask = None
+            task.save_state(user_paused=False)
+            task.stop_scheduler()
+            task.release_slots()
+        self.generation_task = None
 
     def on_command(self, sender: CommandSender, command: Command, args: list[str]) -> bool:
         if command.name != "chunkize":
             return False
-        return handleCommand(self, sender, args)
+        return handle_command(self, sender, args)
 
-    def clearAbandoned(self):
-        if self.generationTask is None:
-            clearAbandonedAreas(self)
+    def clear_abandoned(self):
+        if self.generation_task is None:
+            clear_abandoned_areas(self)
 
-    def tryAutoResume(self):
-        if self.generationTask is not None:
+    def try_auto_resume(self):
+        if self.generation_task is not None:
             return
-        assert self.progressStore, "Called tryAutoResume while progressStore is None"
-        state = self.progressStore.load()
+        assert self.progress_store, "Called tryAutoResume while progressStore is None"
+        state = self.progress_store.load()
         if state is None or state.get("userPaused"):
             return
-        self.generationTask = buildTaskFromState(self, state)
-        self.generationTask.start()
+        self.generation_task = build_task_from_state(self, state)
+        self.generation_task.start()
         self.logger.info("Resuming chunk generation from saved progress")
 
     @event_handler
-    def onChunkLoad(self, event: ChunkLoadEvent):
-        task = self.generationTask
+    def on_chunk_load(self, event: ChunkLoadEvent):
+        task = self.generation_task
         if task is not None:
-            task.onChunkLoad(event.chunk.x, event.chunk.z, event.chunk.dimension)
+            task.on_chunk_load(event.chunk.x, event.chunk.z, event.chunk.dimension)

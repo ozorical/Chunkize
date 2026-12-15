@@ -8,7 +8,7 @@ DIMENSION_ALIASES = {
 }
 
 
-def normalizeDimensionName(raw):
+def normalize_dimension_name(raw):
     if raw is None:
         return None
     if not isinstance(raw, str):

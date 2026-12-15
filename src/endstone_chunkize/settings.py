@@ -67,12 +67,12 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
-def writeMode(dataFolder, mode):
-    path = os.path.join(dataFolder, "config.toml")
+def write_mode(data_folder, mode):
+    path = os.path.join(data_folder, "config.toml")
     lines = []
     if os.path.isfile(path):
         try:
-            with open(path, "r", encoding="utf-8") as file:
+            with open(path, encoding="utf-8") as file:
                 lines = file.readlines()
         except OSError:
             lines = []
@@ -102,9 +102,9 @@ def writeMode(dataFolder, mode):
 
 
 class Settings:
-    def __init__(self, dataFolder):
-        path = os.path.join(dataFolder, "config.toml")
-        os.makedirs(dataFolder, exist_ok=True)
+    def __init__(self, data_folder):
+        path = os.path.join(data_folder, "config.toml")
+        os.makedirs(data_folder, exist_ok=True)
         if not os.path.isfile(path):
             with open(path, "w", encoding="utf-8") as file:
                 file.write(DEFAULT_CONFIG)
@@ -121,29 +121,33 @@ class Settings:
             mode = DEFAULT_MODE
         self.mode = mode
         preset = MODE_PRESETS[mode]
-        self.edgeMargin = clamp(int(generation.get("edgeMargin", 1)), 0, 4)
-        cellLimit = AREA_CHUNK_LIMIT - 2 * self.edgeMargin
-        self.cellChunks = clamp(int(generation.get("cellChunks", preset["cellChunks"])), 1, cellLimit)
-        self.maxActiveAreas = clamp(int(generation.get("maxActiveAreas", preset["maxActiveAreas"])), 1, 10)
-        self.minActiveAreas = clamp(int(generation.get("minActiveAreas", 1)), 1, self.maxActiveAreas)
-        self.targetMspt = clamp(float(generation.get("targetMspt", preset["targetMspt"])), 10.0, 50.0)
-        self.checkIntervalTicks = clamp(int(generation.get("checkIntervalTicks", preset["checkIntervalTicks"])), 1, 200)
-        self.cellTimeoutSeconds = clamp(int(generation.get("cellTimeoutSeconds", 60)), 5, 3600)
-        self.settleSeconds = clamp(int(generation.get("settleSeconds", preset["settleSeconds"])), 0, 600)
-        self.maxRadius = clamp(int(generation.get("maxRadius", 50000)), 16, 1000000)
-        self.flushIntervalChunks = clamp(int(generation.get("flushIntervalChunks", preset["flushIntervalChunks"])), 0, 1000000)
-        self.crabsmpMode = bool(crabsmp.get("enabled", False))
-        self.crabsmpRadius = clamp(int(crabsmp.get("crabsmpRadius", 400)), 0, 1000000)
-        self.autoResume = bool(progress.get("autoResume", True))
-        self.logIntervalSeconds = clamp(int(progress.get("logIntervalSeconds", 30)), 0, 3600)
-        self.saveIntervalSeconds = clamp(int(progress.get("saveIntervalSeconds", 30)), 5, 3600)
+        self.edge_margin = clamp(int(generation.get("edgeMargin", 1)), 0, 4)
+        cell_limit = AREA_CHUNK_LIMIT - 2 * self.edge_margin
+        self.cell_chunks = clamp(int(generation.get("cellChunks", preset["cellChunks"])), 1, cell_limit)
+        self.max_active_areas = clamp(int(generation.get("maxActiveAreas", preset["maxActiveAreas"])), 1, 10)
+        self.min_active_areas = clamp(int(generation.get("minActiveAreas", 1)), 1, self.max_active_areas)
+        self.target_mspt = clamp(float(generation.get("targetMspt", preset["targetMspt"])), 10.0, 50.0)
+        self.check_interval_ticks = clamp(
+            int(generation.get("checkIntervalTicks", preset["checkIntervalTicks"])), 1, 200
+        )
+        self.cell_timeout_seconds = clamp(int(generation.get("cellTimeoutSeconds", 60)), 5, 3600)
+        self.settle_seconds = clamp(int(generation.get("settleSeconds", preset["settleSeconds"])), 0, 600)
+        self.max_radius = clamp(int(generation.get("maxRadius", 50000)), 16, 1000000)
+        self.flush_interval_chunks = clamp(
+            int(generation.get("flushIntervalChunks", preset["flushIntervalChunks"])), 0, 1000000
+        )
+        self.crabsmp_mode = bool(crabsmp.get("enabled", False))
+        self.crabsmp_radius = clamp(int(crabsmp.get("crabsmpRadius", 400)), 0, 1000000)
+        self.auto_resume = bool(progress.get("autoResume", True))
+        self.log_interval_seconds = clamp(int(progress.get("logIntervalSeconds", 30)), 0, 3600)
+        self.save_interval_seconds = clamp(int(progress.get("saveIntervalSeconds", 30)), 5, 3600)
 
     @property
-    def exclusionRadius(self):
-        return self.crabsmpRadius if self.crabsmpMode else 0
+    def exclusion_radius(self):
+        return self.crabsmp_radius if self.crabsmp_mode else 0
 
 
-def applyMode(plugin, mode):
-    writeMode(str(plugin.data_folder), mode)
+def apply_mode(plugin, mode):
+    write_mode(str(plugin.data_folder), mode)
     plugin.settings = Settings(str(plugin.data_folder))
     return plugin.settings

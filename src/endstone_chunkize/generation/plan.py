@@ -1,10 +1,10 @@
-def ringCells(centerX, centerZ, ring):
+def ring_cells(center_x, center_z, ring):
     if ring == 0:
-        yield centerX, centerZ
+        yield center_x, center_z
         return
     span = 2 * ring
-    x = centerX - ring
-    z = centerZ - ring
+    x = center_x - ring
+    z = center_z - ring
     for step in range(span):
         yield x + step, z
     for step in range(span):
@@ -15,165 +15,162 @@ def ringCells(centerX, centerZ, ring):
         yield x, z + span - step
 
 
-def zoneChunks(exclusionRadius):
-    if exclusionRadius <= 0:
+def zone_chunks(exclusion_radius):
+    if exclusion_radius <= 0:
         return None
-    low = -exclusionRadius >> 4
-    high = exclusionRadius >> 4
+    low = -exclusion_radius >> 4
+    high = exclusion_radius >> 4
     return low, high, low, high
 
 
-def clearOfZone(lowX, highX, lowZ, highZ, zone):
+def clear_of_zone(low_x, high_x, low_z, high_z, zone):
     if zone is None:
         return True
-    zoneMinX, zoneMaxX, zoneMinZ, zoneMaxZ = zone
-    return highX < zoneMinX or lowX > zoneMaxX or highZ < zoneMinZ or lowZ > zoneMaxZ
+    zone_min_x, zone_max_x, zone_min_z, zone_max_z = zone
+    return high_x < zone_min_x or low_x > zone_max_x or high_z < zone_min_z or low_z > zone_max_z
 
 
-def trimToZone(lowX, highX, lowZ, highZ, zone):
-    if clearOfZone(lowX, highX, lowZ, highZ, zone):
-        return lowX, highX, lowZ, highZ
-    zoneMinX, zoneMaxX, zoneMinZ, zoneMaxZ = zone
+def trim_to_zone(low_x, high_x, low_z, high_z, zone):
+    if clear_of_zone(low_x, high_x, low_z, high_z, zone):
+        return low_x, high_x, low_z, high_z
+    zone_min_x, zone_max_x, zone_min_z, zone_max_z = zone
     best = None
-    bestArea = 0
+    best_area = 0
     for candidate in (
-        (lowX, min(highX, zoneMinX - 1), lowZ, highZ),
-        (max(lowX, zoneMaxX + 1), highX, lowZ, highZ),
-        (lowX, highX, lowZ, min(highZ, zoneMinZ - 1)),
-        (lowX, highX, max(lowZ, zoneMaxZ + 1), highZ),
+        (low_x, min(high_x, zone_min_x - 1), low_z, high_z),
+        (max(low_x, zone_max_x + 1), high_x, low_z, high_z),
+        (low_x, high_x, low_z, min(high_z, zone_min_z - 1)),
+        (low_x, high_x, max(low_z, zone_max_z + 1), high_z),
     ):
-        keptLowX, keptHighX, keptLowZ, keptHighZ = candidate
-        if keptLowX > keptHighX or keptLowZ > keptHighZ:
+        kept_low_x, kept_high_x, kept_low_z, kept_high_z = candidate
+        if kept_low_x > kept_high_x or kept_low_z > kept_high_z:
             continue
-        area = (keptHighX - keptLowX + 1) * (keptHighZ - keptLowZ + 1)
-        if area > bestArea:
+        area = (kept_high_x - kept_low_x + 1) * (kept_high_z - kept_low_z + 1)
+        if area > best_area:
             best = candidate
-            bestArea = area
+            best_area = area
     return best
 
 
-def padOutsideZone(lowX, highX, lowZ, highZ, margin, zone):
-    paddedLowX = lowX - margin
-    paddedHighX = highX + margin
-    paddedLowZ = lowZ - margin
-    paddedHighZ = highZ + margin
-    if clearOfZone(paddedLowX, paddedHighX, paddedLowZ, paddedHighZ, zone):
-        return paddedLowX, paddedHighX, paddedLowZ, paddedHighZ
-    zoneMinX, zoneMaxX, zoneMinZ, zoneMaxZ = zone
-    if lowX > zoneMaxX:
-        paddedLowX = zoneMaxX + 1
-    elif highX < zoneMinX:
-        paddedHighX = zoneMinX - 1
-    elif lowZ > zoneMaxZ:
-        paddedLowZ = zoneMaxZ + 1
+def pad_outside_zone(low_x, high_x, low_z, high_z, margin, zone):
+    padded_low_x = low_x - margin
+    padded_high_x = high_x + margin
+    padded_low_z = low_z - margin
+    padded_high_z = high_z + margin
+    if clear_of_zone(padded_low_x, padded_high_x, padded_low_z, padded_high_z, zone):
+        return padded_low_x, padded_high_x, padded_low_z, padded_high_z
+    zone_min_x, zone_max_x, zone_min_z, zone_max_z = zone
+    if low_x > zone_max_x:
+        padded_low_x = zone_max_x + 1
+    elif high_x < zone_min_x:
+        padded_high_x = zone_min_x - 1
+    elif low_z > zone_max_z:
+        padded_low_z = zone_max_z + 1
     else:
-        paddedHighZ = zoneMinZ - 1
-    return paddedLowX, paddedHighX, paddedLowZ, paddedHighZ
+        padded_high_z = zone_min_z - 1
+    return padded_low_x, padded_high_x, padded_low_z, padded_high_z
 
 
 class CellPlan:
     __slots__ = (
-        "minChunkX",
-        "minChunkZ",
-        "maxChunkX",
-        "maxChunkZ",
-        "areaMinChunkX",
-        "areaMinChunkZ",
-        "areaMaxChunkX",
-        "areaMaxChunkZ",
-        "chunkCount",
+        "min_chunk_x",
+        "min_chunk_z",
+        "max_chunk_x",
+        "max_chunk_z",
+        "area_min_chunk_x",
+        "area_min_chunk_z",
+        "area_max_chunk_x",
+        "area_max_chunk_z",
+        "chunk_count",
     )
 
-    def __init__(self, minChunkX, minChunkZ, maxChunkX, maxChunkZ, area):
-        self.minChunkX = minChunkX
-        self.minChunkZ = minChunkZ
-        self.maxChunkX = maxChunkX
-        self.maxChunkZ = maxChunkZ
-        self.chunkCount = (maxChunkX - minChunkX + 1) * (maxChunkZ - minChunkZ + 1)
-        self.areaMinChunkX, self.areaMaxChunkX, self.areaMinChunkZ, self.areaMaxChunkZ = area
+    def __init__(self, min_chunk_x, min_chunk_z, max_chunk_x, max_chunk_z, area):
+        self.min_chunk_x = min_chunk_x
+        self.min_chunk_z = min_chunk_z
+        self.max_chunk_x = max_chunk_x
+        self.max_chunk_z = max_chunk_z
+        self.chunk_count = (max_chunk_x - min_chunk_x + 1) * (max_chunk_z - min_chunk_z + 1)
+        self.area_min_chunk_x, self.area_max_chunk_x, self.area_min_chunk_z, self.area_max_chunk_z = area
 
-    def chunkCoords(self):
-        for x in range(self.minChunkX, self.maxChunkX + 1):
-            for z in range(self.minChunkZ, self.maxChunkZ + 1):
+    def chunk_coords(self):
+        for x in range(self.min_chunk_x, self.max_chunk_x + 1):
+            for z in range(self.min_chunk_z, self.max_chunk_z + 1):
                 yield x, z
 
-    def areaCoords(self):
-        for x in range(self.areaMinChunkX, self.areaMaxChunkX + 1):
-            for z in range(self.areaMinChunkZ, self.areaMaxChunkZ + 1):
+    def area_coords(self):
+        for x in range(self.area_min_chunk_x, self.area_max_chunk_x + 1):
+            for z in range(self.area_min_chunk_z, self.area_max_chunk_z + 1):
                 yield x, z
 
 
 class GenerationPlan:
-    def __init__(self, centerX, centerZ, radius, shape, cellChunks, edgeMargin=0, exclusionRadius=0):
-        self.centerX = centerX
-        self.centerZ = centerZ
+    def __init__(self, center_x, center_z, radius, shape, cell_chunks, edge_margin=0, exclusion_radius=0):
+        self.center_x = center_x
+        self.center_z = center_z
         self.radius = radius
         self.shape = shape
-        self.cellChunks = cellChunks
-        self.edgeMargin = edgeMargin
-        self.exclusionRadius = exclusionRadius
-        self.zone = zoneChunks(exclusionRadius)
+        self.cell_chunks = cell_chunks
+        self.edge_margin = edge_margin
+        self.exclusion_radius = exclusion_radius
+        self.zone = zone_chunks(exclusion_radius)
         self.cells = []
-        self.totalChunks = 0
-        self.buildCells()
+        self.total_chunks = 0
+        self.build_cells()
 
-    def buildCells(self):
-        minChunkX = (self.centerX - self.radius) >> 4
-        maxChunkX = (self.centerX + self.radius) >> 4
-        minChunkZ = (self.centerZ - self.radius) >> 4
-        maxChunkZ = (self.centerZ + self.radius) >> 4
-        size = self.cellChunks
-        centerCellX = (self.centerX >> 4) // size
-        centerCellZ = (self.centerZ >> 4) // size
-        maxRing = max(
-            centerCellX - minChunkX // size,
-            maxChunkX // size - centerCellX,
-            centerCellZ - minChunkZ // size,
-            maxChunkZ // size - centerCellZ,
+    def build_cells(self):
+        min_chunk_x = (self.center_x - self.radius) >> 4
+        max_chunk_x = (self.center_x + self.radius) >> 4
+        min_chunk_z = (self.center_z - self.radius) >> 4
+        max_chunk_z = (self.center_z + self.radius) >> 4
+        size = self.cell_chunks
+        center_cell_x = (self.center_x >> 4) // size
+        center_cell_z = (self.center_z >> 4) // size
+        max_ring = max(
+            center_cell_x - min_chunk_x // size,
+            max_chunk_x // size - center_cell_x,
+            center_cell_z - min_chunk_z // size,
+            max_chunk_z // size - center_cell_z,
         )
-        for ring in range(maxRing + 1):
-            for cellX, cellZ in ringCells(centerCellX, centerCellZ, ring):
-                cell = self.clipCell(cellX, cellZ, minChunkX, maxChunkX, minChunkZ, maxChunkZ)
+        for ring in range(max_ring + 1):
+            for cell_x, cell_z in ring_cells(center_cell_x, center_cell_z, ring):
+                cell = self.clip_cell(cell_x, cell_z, min_chunk_x, max_chunk_x, min_chunk_z, max_chunk_z)
                 if cell is not None:
                     self.cells.append(cell)
-                    self.totalChunks += cell.chunkCount
+                    self.total_chunks += cell.chunk_count
 
-    def clipCell(self, cellX, cellZ, minChunkX, maxChunkX, minChunkZ, maxChunkZ):
-        lowX = max(cellX * self.cellChunks, minChunkX)
-        highX = min(cellX * self.cellChunks + self.cellChunks - 1, maxChunkX)
-        lowZ = max(cellZ * self.cellChunks, minChunkZ)
-        highZ = min(cellZ * self.cellChunks + self.cellChunks - 1, maxChunkZ)
-        if lowX > highX or lowZ > highZ:
+    def clip_cell(self, cell_x, cell_z, min_chunk_x, max_chunk_x, min_chunk_z, max_chunk_z):
+        low_x = max(cell_x * self.cell_chunks, min_chunk_x)
+        high_x = min(cell_x * self.cell_chunks + self.cell_chunks - 1, max_chunk_x)
+        low_z = max(cell_z * self.cell_chunks, min_chunk_z)
+        high_z = min(cell_z * self.cell_chunks + self.cell_chunks - 1, max_chunk_z)
+        if low_x > high_x or low_z > high_z:
             return None
         if self.shape == "circle":
-            bounds = self.clipCircle(lowX, highX, lowZ, highZ)
+            bounds = self.clip_circle(low_x, high_x, low_z, high_z)
             if bounds is None:
                 return None
-            lowX, highX, lowZ, highZ = bounds
-        bounds = trimToZone(lowX, highX, lowZ, highZ, self.zone)
+            low_x, high_x, low_z, high_z = bounds
+        bounds = trim_to_zone(low_x, high_x, low_z, high_z, self.zone)
         if bounds is None:
             return None
-        lowX, highX, lowZ, highZ = bounds
-        area = padOutsideZone(lowX, highX, lowZ, highZ, self.edgeMargin, self.zone)
-        margin = self.edgeMargin
+        low_x, high_x, low_z, high_z = bounds
+        area = pad_outside_zone(low_x, high_x, low_z, high_z, self.edge_margin, self.zone)
+        margin = self.edge_margin
         if margin:
-            areaLowX, areaHighX, areaLowZ, areaHighZ = area
-            lowX = max(lowX, areaLowX + margin)
-            highX = min(highX, areaHighX - margin)
-            lowZ = max(lowZ, areaLowZ + margin)
-            highZ = min(highZ, areaHighZ - margin)
-            if lowX > highX or lowZ > highZ:
+            area_low_x, area_high_x, area_low_z, area_high_z = area
+            low_x = max(low_x, area_low_x + margin)
+            high_x = min(high_x, area_high_x - margin)
+            low_z = max(low_z, area_low_z + margin)
+            high_z = min(high_z, area_high_z - margin)
+            if low_x > high_x or low_z > high_z:
                 return None
-        return CellPlan(lowX, lowZ, highX, highZ, area)
+        return CellPlan(low_x, low_z, high_x, high_z, area)
 
-    def clipCircle(self, lowX, highX, lowZ, highZ):
-        if self.farthestCornerInside(lowX, highX, lowZ, highZ):
-            return lowX, highX, lowZ, highZ
+    def clip_circle(self, low_x, high_x, low_z, high_z):
+        if self.farthest_corner_inside(low_x, high_x, low_z, high_z):
+            return low_x, high_x, low_z, high_z
         kept = [
-            (x, z)
-            for x in range(lowX, highX + 1)
-            for z in range(lowZ, highZ + 1)
-            if self.chunkInsideCircle(x, z)
+            (x, z) for x in range(low_x, high_x + 1) for z in range(low_z, high_z + 1) if self.chunk_inside_circle(x, z)
         ]
         if not kept:
             return None
@@ -181,12 +178,12 @@ class GenerationPlan:
         zs = [coord[1] for coord in kept]
         return min(xs), max(xs), min(zs), max(zs)
 
-    def chunkInsideCircle(self, chunkX, chunkZ):
-        dx = chunkX * 16 + 8 - self.centerX
-        dz = chunkZ * 16 + 8 - self.centerZ
+    def chunk_inside_circle(self, chunk_x, chunk_z):
+        dx = chunk_x * 16 + 8 - self.center_x
+        dz = chunk_z * 16 + 8 - self.center_z
         return dx * dx + dz * dz <= self.radius * self.radius
 
-    def farthestCornerInside(self, lowX, highX, lowZ, highZ):
-        dx = max(abs(lowX * 16 - self.centerX), abs(highX * 16 + 15 - self.centerX))
-        dz = max(abs(lowZ * 16 - self.centerZ), abs(highZ * 16 + 15 - self.centerZ))
+    def farthest_corner_inside(self, low_x, high_x, low_z, high_z):
+        dx = max(abs(low_x * 16 - self.center_x), abs(high_x * 16 + 15 - self.center_x))
+        dz = max(abs(low_z * 16 - self.center_z), abs(high_z * 16 + 15 - self.center_z))
         return dx * dx + dz * dz <= self.radius * self.radius

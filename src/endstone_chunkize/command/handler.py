@@ -2,10 +2,10 @@ from endstone import ColorFormat, Player
 from endstone.form import ActionForm
 
 from endstone_chunkize.generation.plan import GenerationPlan
-from endstone_chunkize.generation.task import GenerationTask, buildTaskFromState
-from endstone_chunkize.settings import MODE_ORDER, MODE_PRESETS, MODE_RATES, applyMode
-from endstone_chunkize.util.dimensions import normalizeDimensionName
-from endstone_chunkize.util.text import PREFIX, formatNumber
+from endstone_chunkize.generation.task import GenerationTask, build_task_from_state
+from endstone_chunkize.settings import MODE_ORDER, MODE_PRESETS, MODE_RATES, apply_mode
+from endstone_chunkize.util.dimensions import normalize_dimension_name
+from endstone_chunkize.util.text import PREFIX, format_number
 
 USAGE_LINES = [
     f"{PREFIX}Chunk pregeneration, made by ozz",
@@ -18,55 +18,58 @@ USAGE_LINES = [
 ]
 
 
-def sendError(sender, message):
+def send_error(sender, message):
     sender.send_message(f"{PREFIX}{ColorFormat.RED}{message}")
 
 
-def sendInfo(sender, message):
+def send_info(sender, message):
     sender.send_message(f"{PREFIX}{message}")
 
 
-def handleCommand(plugin, sender, args):
+def handle_command(plugin, sender, args):
     if not args:
         for line in USAGE_LINES:
             sender.send_message(line)
         return True
     action = args[0].lower()
     if action == "start":
-        return handleStart(plugin, sender, args[1:])
+        return handle_start(plugin, sender, args[1:])
     if action == "pause":
-        return handlePause(plugin, sender)
+        return handle_pause(plugin, sender)
     if action == "resume":
-        return handleResume(plugin, sender)
+        return handle_resume(plugin, sender)
     if action == "cancel":
-        return handleCancel(plugin, sender)
+        return handle_cancel(plugin, sender)
     if action == "status":
-        return handleStatus(plugin, sender)
+        return handle_status(plugin, sender)
     if action == "config":
-        return handleConfig(plugin, sender, args[1:])
+        return handle_config(plugin, sender, args[1:])
     for line in USAGE_LINES:
         sender.send_message(line)
     return True
 
 
-def handleConfig(plugin, sender, params):
+def handle_config(plugin, sender, params):
     if params:
         mode = params[0].lower()
         if mode not in MODE_PRESETS:
-            sendError(sender, "Mode must be light, medium or intense")
+            send_error(sender, "Mode must be light, medium or intense")
             return True
-        applyMode(plugin, mode)
-        sendInfo(sender, f"{ColorFormat.GREEN}Speed mode set to {mode} ({MODE_RATES[mode]}), applies to the next /chunkize start")
+        apply_mode(plugin, mode)
+        send_info(
+            sender,
+            f"{ColorFormat.GREEN}Speed mode set to {mode} ({MODE_RATES[mode]}), applies to the next /chunkize start",
+        )
         return True
     if not isinstance(sender, Player):
-        sendInfo(sender, f"Current speed mode: {plugin.settings.mode} ({MODE_RATES.get(plugin.settings.mode, '')})")
-        sendInfo(sender, "Set it with /chunkize config <light|medium|intense>")
+        send_info(sender, f"Current speed mode: {plugin.settings.mode} ({MODE_RATES.get(plugin.settings.mode, '')})")
+        send_info(sender, "Set it with /chunkize config <light|medium|intense>")
         return True
-    showConfigForm(plugin, sender)
+    show_config_form(plugin, sender)
     return True
 
 
-def showConfigForm(plugin, player):
+def show_config_form(plugin, player):
     current = plugin.settings.mode
     form = ActionForm(
         title="Chunkize speed",
@@ -76,13 +79,13 @@ def showConfigForm(plugin, player):
         label = f"{mode.capitalize()}\n{MODE_RATES[mode]}"
         if mode == current:
             label = f"{label} (current)"
-        form.add_button(label, on_click=makeModeChoice(plugin, mode))
+        form.add_button(label, on_click=make_mode_choice(plugin, mode))
     player.send_form(form)
 
 
-def makeModeChoice(plugin, mode):
+def make_mode_choice(plugin, mode):
     def choose(player):
-        applyMode(plugin, mode)
+        apply_mode(plugin, mode)
         player.send_message(
             f"{PREFIX}{ColorFormat.GREEN}Speed mode set to {mode} ({MODE_RATES[mode]}), "
             "applies to the next /chunkize start"
@@ -91,142 +94,155 @@ def makeModeChoice(plugin, mode):
     return choose
 
 
-def handleStart(plugin, sender, params):
-    if plugin.generationTask is not None:
-        sendError(sender, "A generation task already exists, run /chunkize cancel first")
+def handle_start(plugin, sender, params):
+    if plugin.generation_task is not None:
+        send_error(sender, "A generation task already exists, run /chunkize cancel first")
         return True
     if not params:
-        sendError(sender, "Usage: /chunkize start <radius> [dimension] [centerX] [centerZ] [shape]")
+        send_error(sender, "Usage: /chunkize start <radius> [dimension] [centerX] [centerZ] [shape]")
         return True
     try:
         radius = int(params[0])
     except ValueError:
-        sendError(sender, "Radius must be a whole number of blocks")
+        send_error(sender, "Radius must be a whole number of blocks")
         return True
     if radius < 16:
-        sendError(sender, "Radius must be at least 16 blocks")
+        send_error(sender, "Radius must be at least 16 blocks")
         return True
-    if radius > plugin.settings.maxRadius:
-        sendError(sender, f"Radius is capped at {formatNumber(plugin.settings.maxRadius)} blocks, raise maxRadius in config.toml to go further")
+    if radius > plugin.settings.max_radius:
+        send_error(
+            sender,
+            f"Radius is capped at {format_number(plugin.settings.max_radius)} blocks, raise maxRadius in config.toml to go further",
+        )
         return True
     dimension = None
-    centerX = 0
-    centerZ = 0
+    center_x = 0
+    center_z = 0
     if isinstance(sender, Player):
         location = sender.location
-        dimension = normalizeDimensionName(location.dimension)
-        centerX = location.block_x
-        centerZ = location.block_z
+        dimension = normalize_dimension_name(location.dimension)
+        center_x = location.block_x
+        center_z = location.block_z
     if len(params) > 1:
-        dimension = normalizeDimensionName(params[1])
+        dimension = normalize_dimension_name(params[1])
         if dimension is None:
-            sendError(sender, f"Unknown dimension {params[1]}, use overworld, nether or the_end")
+            send_error(sender, f"Unknown dimension {params[1]}, use overworld, nether or the_end")
             return True
     if dimension is None:
         dimension = "overworld"
     if len(params) > 2:
         try:
-            centerX = int(params[2])
+            center_x = int(params[2])
         except ValueError:
-            sendError(sender, "centerX must be a whole number")
+            send_error(sender, "centerX must be a whole number")
             return True
     if len(params) > 3:
         try:
-            centerZ = int(params[3])
+            center_z = int(params[3])
         except ValueError:
-            sendError(sender, "centerZ must be a whole number")
+            send_error(sender, "centerZ must be a whole number")
             return True
     shape = "square"
     if len(params) > 4:
         shape = params[4].lower()
         if shape not in ("square", "circle"):
-            sendError(sender, "Shape must be square or circle")
+            send_error(sender, "Shape must be square or circle")
             return True
     plan = GenerationPlan(
-        centerX,
-        centerZ,
+        center_x,
+        center_z,
         radius,
         shape,
-        plugin.settings.cellChunks,
-        plugin.settings.edgeMargin,
-        plugin.settings.exclusionRadius,
+        plugin.settings.cell_chunks,
+        plugin.settings.edge_margin,
+        plugin.settings.exclusion_radius,
     )
     if not plan.cells:
-        sendError(sender, "Nothing to generate, the whole area is inside the CRABSMP exclusion zone")
+        send_error(sender, "Nothing to generate, the whole area is inside the CRABSMP exclusion zone")
         return True
-    plugin.progressStore.clear()
+    plugin.progress_store.clear()
     task = GenerationTask(plugin, plugin.settings, plan, dimension)
-    plugin.generationTask = task
+    plugin.generation_task = task
     task.start()
-    sendInfo(sender, f"{ColorFormat.GREEN}Started pregenerating a {shape} of radius {formatNumber(radius)} around {centerX}, {centerZ} in {dimension}")
-    sendInfo(sender, f"{formatNumber(plan.totalChunks)} chunks queued across {formatNumber(len(plan.cells))} batches in {plugin.settings.mode} mode, check /chunkize status anytime")
-    if plan.exclusionRadius:
-        sendInfo(sender, f"CRABSMP mode is on, everything within {formatNumber(plan.exclusionRadius)} blocks of 0, 0 is left untouched")
+    send_info(
+        sender,
+        f"{ColorFormat.GREEN}Started pregenerating a {shape} of radius {format_number(radius)} around {center_x}, {center_z} in {dimension}",
+    )
+    send_info(
+        sender,
+        f"{format_number(plan.total_chunks)} chunks queued across {format_number(len(plan.cells))} batches in {plugin.settings.mode} mode, check /chunkize status anytime",
+    )
+    if plan.exclusion_radius:
+        send_info(
+            sender,
+            f"CRABSMP mode is on, everything within {format_number(plan.exclusion_radius)} blocks of 0, 0 is left untouched",
+        )
     plugin.logger.info(
-        f"Generation started: {dimension}, radius {radius}, center {centerX} {centerZ}, "
-        f"{plan.totalChunks} chunks"
+        f"Generation started: {dimension}, radius {radius}, center {center_x} {center_z}, {plan.total_chunks} chunks"
     )
     return True
 
 
-def handlePause(plugin, sender):
-    task = plugin.generationTask
+def handle_pause(plugin, sender):
+    task = plugin.generation_task
     if task is None or not task.running:
-        sendError(sender, "No generation task is running")
+        send_error(sender, "No generation task is running")
         return True
-    task.pause(byUser=True)
-    sendInfo(sender, "Generation paused, run /chunkize resume to continue")
+    task.pause(by_user=True)
+    send_info(sender, "Generation paused, run /chunkize resume to continue")
     return True
 
 
-def handleResume(plugin, sender):
-    task = plugin.generationTask
+def handle_resume(plugin, sender):
+    task = plugin.generation_task
     if task is not None and task.running:
-        sendError(sender, "Generation is already running")
+        send_error(sender, "Generation is already running")
         return True
     if task is not None and task.paused:
         task.start()
-        sendInfo(sender, f"{ColorFormat.GREEN}Generation resumed")
+        send_info(sender, f"{ColorFormat.GREEN}Generation resumed")
         return True
-    state = plugin.progressStore.load()
+    state = plugin.progress_store.load()
     if state is None:
-        sendError(sender, "Nothing to resume")
+        send_error(sender, "Nothing to resume")
         return True
-    plugin.generationTask = buildTaskFromState(plugin, state)
-    plugin.generationTask.start()
-    sendInfo(sender, f"{ColorFormat.GREEN}Generation resumed from saved progress")
+    plugin.generation_task = build_task_from_state(plugin, state)
+    plugin.generation_task.start()
+    send_info(sender, f"{ColorFormat.GREEN}Generation resumed from saved progress")
     return True
 
 
-def handleCancel(plugin, sender):
-    task = plugin.generationTask
+def handle_cancel(plugin, sender):
+    task = plugin.generation_task
     if task is not None:
         task.cancel()
-        plugin.generationTask = None
-        sendInfo(sender, "Generation cancelled")
+        plugin.generation_task = None
+        send_info(sender, "Generation cancelled")
         return True
-    if plugin.progressStore.load() is not None:
-        plugin.progressStore.clear()
-        sendInfo(sender, "Cleared saved generation progress")
+    if plugin.progress_store.load() is not None:
+        plugin.progress_store.clear()
+        send_info(sender, "Cleared saved generation progress")
         return True
-    sendError(sender, "No generation task to cancel")
+    send_error(sender, "No generation task to cancel")
     return True
 
 
-def handleStatus(plugin, sender):
-    task = plugin.generationTask
+def handle_status(plugin, sender):
+    task = plugin.generation_task
     if task is not None:
-        for line in task.statusLines():
+        for line in task.status_lines():
             sender.send_message(line)
         return True
-    state = plugin.progressStore.load()
+    state = plugin.progress_store.load()
     if state is not None:
         done = state.get("chunksDone", 0) + state.get("skippedChunks", 0)
         total = state.get("totalChunks", 0)
         percent = done / total * 100.0 if total else 0.0
         sender.send_message(f"{PREFIX}{state['dimension']} (saved, not running)")
-        sender.send_message(f"Progress: {percent:.1f}% ({formatNumber(min(done, total))} / {formatNumber(total)} chunks)")
+        sender.send_message(
+            f"Progress: {percent:.1f}% ({format_number(min(done, total))} / {format_number(total)} chunks)"
+        )
         sender.send_message("Run /chunkize resume to continue")
         return True
-    sendInfo(sender, "No generation task is running")
+    send_info(sender, "No generation task is running")
     return True

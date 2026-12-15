@@ -1,8 +1,20 @@
 # Changelog
 
-## 1.1.1
+## 2.0.0
 
-- Fixed the plugin refusing to install on servers running Python 3.10, which failed with "requires a different Python" and then "No package metadata was found for endstone-chunkize". Python 3.10 is now supported, with tomli used in place of the 3.11 only tomllib for reading config.toml
+- Needs Endstone 0.11.17 or newer. Endstone 0.11.14 dropped Python 3.10, so Chunkize needs Python 3.11 or newer too
+- Added /chunkize map, a map item that draws the run live: green is generated, yellow is generating, grey is still to come, red was skipped and blue is the CRABSMP zone. It only redraws when something changed and keeps working after a restart
+- Added /chunkize bar, a boss bar with progress, speed and time left
+- Added pauseWhilePlayersOnline. Generation steps aside while anyone is online, saves its progress, and carries on once the server has been empty for resumeDelaySeconds
+- The generator runs every tick instead of every 3 to 10, and a batch's settle time starts the moment its last chunk loads, so a finished batch is replaced on the next tick instead of waiting for the next check. Settle and batch timeouts are counted in server ticks, so a lagging server waits longer instead of timing batches out
+- Ticking areas now ramp up with a slow start. The count doubles every 2 seconds while the server has headroom, reaching full speed in seconds instead of the ~45 seconds the old one at a time ramp took, then grows one at a time near the limit and halves under heavy load. Hitting the world's ticking area limit backs off for a second instead of retrying every check
+- Big runs plan faster and use far less memory. A 50,000 block radius went from 219 MB to 25 MB, and a circle that size plans in 1.2 seconds instead of 3.5, so /chunkize start stalls the server for a fraction of the time
+- Fixed the console rejecting /chunkize config <mode> (#8)
+- Fixed a batch that timed out and was retried counting its chunks twice, which could show 100% before the run was done
+- Fixed progress drifting after a pause when batches past the saved point had already finished or been skipped
+- Fixed /chunkize config writing the mode where it was ignored when config.toml had no [generation] section
+- Removed checkIntervalTicks, the generator always checks every tick now
+- Code follows PEP 8 naming and is checked with ruff, and a test suite drives the generator against a simulated server (#6)
 
 ## 1.1.0
 

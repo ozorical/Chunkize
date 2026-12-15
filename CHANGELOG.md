@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.0.6
+## 1.1.1
+
+- Fixed the plugin refusing to install on servers running Python 3.10, which failed with "requires a different Python" and then "No package metadata was found for endstone-chunkize". Python 3.10 is now supported, with tomli used in place of the 3.11 only tomllib for reading config.toml
+
+## 1.1.0
 
 - Fixed the missing and half generated chunks that showed up as black holes in the map. Bedrock does not finalize a chunk until its neighbours are loaded, so every chunk sitting on a batch edge was written unfinished. Batches now load a one chunk margin around themselves, configurable with edgeMargin, and only the interior is counted as done. In simulation this took the unfinalized share of a 15,876 chunk run from 29% to zero
 - Batches are now released once every chunk in the batch and its margin has loaded, rather than after a fixed wait, so a batch is held exactly as long as it needs and no longer

@@ -46,10 +46,12 @@ class ProgressMap:
     def restore(self):
         try:
             with open(self.path, encoding="utf-8") as file:
-                map_id = json.load(file)["id"]
-        except (OSError, ValueError, KeyError, TypeError):
+                saved = json.load(file)
+        except (OSError, ValueError):
             return
-        view = self.plugin.server.get_map(map_id)
+        if saved["seed"] != self.plugin.server.level.seed:
+            return
+        view = self.plugin.server.get_map(saved["id"])
         if view is not None:
             self.attach(view)
 
@@ -57,7 +59,7 @@ class ProgressMap:
         if self.view is None:
             self.attach(self.plugin.server.create_map(player.location.dimension))
             with open(self.path, "w", encoding="utf-8") as file:
-                json.dump({"id": self.view.id}, file)
+                json.dump({"id": self.view.id, "seed": self.plugin.server.level.seed}, file)
         item = ItemStack("minecraft:filled_map")
         meta = item.item_meta
         meta.map_view = self.view

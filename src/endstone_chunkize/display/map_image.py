@@ -25,12 +25,8 @@ def spiral_position(dx, dz):
 class MapLayout:
     def __init__(self, plan):
         self.plan = plan
-        low_x = (plan.center_x - plan.radius) >> 4
-        low_z = (plan.center_z - plan.radius) >> 4
-        span = ((plan.center_x + plan.radius) >> 4) - low_x + 1
-        steps = np.floor((np.arange(SIZE) + 0.5) * span / SIZE).astype(np.int64)
-        self.xs = low_x + steps
-        self.zs = low_z + steps
+        self.xs = self.pixel_chunks(plan.center_x, plan.radius)
+        self.zs = self.pixel_chunks(plan.center_z, plan.radius)
         chunk_x = self.xs[np.newaxis, :]
         chunk_z = self.zs[:, np.newaxis]
         inside = np.ones((SIZE, SIZE), dtype=bool)
@@ -60,6 +56,12 @@ class MapLayout:
         dx = cell.min_chunk_x // size - self.center_cell[0]
         dz = cell.min_chunk_z // size - self.center_cell[1]
         return int(spiral_position(np.array(dx), np.array(dz)))
+
+    @staticmethod
+    def pixel_chunks(center, radius):
+        low = (center - radius) >> 4
+        span = ((center + radius) >> 4) - low + 1
+        return low + np.floor((np.arange(SIZE) + 0.5) * span / SIZE).astype(np.int64)
 
     @staticmethod
     def pixel_range(axis, low, high=None):

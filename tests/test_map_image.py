@@ -88,3 +88,12 @@ def test_circle_corners_and_exclusion_zone():
     assert pixels(image, ZONE) > 0
     middle = SIZE // 2
     assert tuple(image[middle + 5, middle + 5]) == ZONE
+
+
+@pytest.mark.parametrize("center", [(0, 8), (8, 0), (-5, 13)])
+def test_map_covers_exactly_the_planned_chunks(center):
+    plan = GenerationPlan(center[0], center[1], 300, "square", 8, 1, 0)
+    layout = MapLayout(plan)
+    cells = list(plan.cells)
+    assert (layout.xs[0], layout.xs[-1]) == (min(c.min_chunk_x for c in cells), max(c.max_chunk_x for c in cells))
+    assert (layout.zs[0], layout.zs[-1]) == (min(c.min_chunk_z for c in cells), max(c.max_chunk_z for c in cells))

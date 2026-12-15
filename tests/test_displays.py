@@ -1,3 +1,4 @@
+import json
 import types
 
 import numpy as np
@@ -6,7 +7,7 @@ import simulation
 
 from endstone_chunkize.display import progress_map
 from endstone_chunkize.display.progress_bar import bar_status
-from endstone_chunkize.display.progress_map import REDRAW_SECONDS, ProgressRenderer
+from endstone_chunkize.display.progress_map import REDRAW_SECONDS, ProgressMap, ProgressRenderer
 from endstone_chunkize.generation import progress, task
 from endstone_chunkize.generation.plan import GenerationPlan
 from endstone_chunkize.generation.task import GenerationTask
@@ -101,3 +102,20 @@ def test_map_keeps_quiet_with_nothing_to_show(tmp_path):
     canvas = Canvas()
     renderer.render(None, canvas, None)
     assert canvas.images == []
+
+
+@pytest.mark.parametrize("saved_seed, restored", [(42, True), (7, False)])
+def test_saved_map_is_only_restored_in_the_same_world(tmp_path, saved_seed, restored):
+    (tmp_path / "map.json").write_text(json.dumps({"id": 5, "seed": saved_seed}), encoding="utf-8")
+    renderers = ["vanilla"]
+    view = types.SimpleNamespace(
+        id=5,
+        renderers=list(renderers),
+        remove_renderer=renderers.remove,
+        add_renderer=renderers.append,
+    )
+    server = types.SimpleNamespace(level=types.SimpleNamespace(seed=42), get_map={5: view}.get)
+    display = ProgressMap(types.SimpleNamespace(server=server, data_folder=tmp_path))
+    display.restore()
+    assert (display.view is view) == restored
+    assert renderers == ([display.renderer] if restored else ["vanilla"])

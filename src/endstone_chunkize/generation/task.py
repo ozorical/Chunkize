@@ -5,8 +5,10 @@ from endstone_chunkize.generation.progress import RateTracker
 from endstone_chunkize.util.dimensions import normalize_dimension_name
 from endstone_chunkize.util.text import PREFIX, format_duration, format_number
 
+TICKS_PER_SECOND = 20
 AREA_NAMES = tuple(f"chunkize{index}" for index in range(10))
-FLUSH_TIMEOUT_SECONDS = 60
+FLUSH_TIMEOUT_TICKS = 60 * TICKS_PER_SECOND
+FLUSH_QUERY_TICKS = 5
 FLUSH_READY_MARKERS = ("commands.save-all.success", "ready to be copied")
 LOAD_CHECK_SECONDS = 5.0
 
@@ -19,10 +21,10 @@ class AreaSlot:
         self.pending = set()
         self.remaining = set()
         self.counted = set()
-        self.deadline = 0.0
-        self.settle_start = 0.0
+        self.deadline = 0
+        self.loaded_tick = 0
+        self.freed_tick = -1
         self.active = False
-        self.freed_serial = -1
 
 
 class GenerationTask:
@@ -40,14 +42,17 @@ class GenerationTask:
         self.slots = [AreaSlot(f"chunkize{index}") for index in range(settings.max_active_areas)]
         self.chunks_done = sum(cell.chunk_count for cell in plan.cells[:watermark])
         self.skipped_chunks = skipped_chunks
+        self.settle_ticks = settings.settle_seconds * TICKS_PER_SECOND
+        self.timeout_ticks = settings.cell_timeout_seconds * TICKS_PER_SECOND
         self.rate = RateTracker()
         self.task = None
         self.paused = False
-        self.serial = 0
+        self.ticks = 0
         self.fail_streak = 0
         self.chunks_since_flush = 0
         self.flushing = False
-        self.flush_deadline = 0.0
+        self.flush_deadline = 0
+        self.next_flush_query = 0
         self.active_target = settings.min_active_areas
         self.area_ceiling = settings.max_active_areas
         self.last_load_check = time.monotonic()
@@ -80,9 +85,7 @@ class GenerationTask:
         self.last_log = time.monotonic()
         self.last_load_check = time.monotonic()
         self.clear_stale_areas()
-        self.task = self.plugin.server.scheduler.run_task(
-            self.plugin, self.tick, delay=1, period=self.settings.check_interval_ticks
-        )
+        self.task = self.plugin.server.scheduler.run_task(self.plugin, self.tick, delay=1, period=1)
 
     def pause(self, by_user=True):
         self.stop_scheduler()
@@ -109,7 +112,6 @@ class GenerationTask:
             slot.pending.clear()
             slot.remaining.clear()
             slot.counted = set()
-            slot.settle_start = 0.0
         self.next_cell = self.watermark
         self.completed_ahead.clear()
         self.retry_queue.clear()
@@ -117,23 +119,23 @@ class GenerationTask:
         self.retry_counted.clear()
 
     def tick(self):
-        self.serial += 1
-        now = time.monotonic()
+        self.ticks += 1
         for slot in self.slots:
             if slot.active:
-                self.check_slot(slot, now)
+                self.check_slot(slot)
         if self.flushing:
-            self.advance_flush(now)
+            self.advance_flush()
         elif self.should_flush():
-            self.begin_flush(now)
+            self.begin_flush()
         else:
-            self.adjust_concurrency(now)
-            self.fill_slots(now)
+            self.adjust_concurrency()
+            self.fill_slots()
         if self.task is None:
             return
         if self.finished and not self.flushing and not any(slot.active for slot in self.slots):
             self.finish()
             return
+        now = time.monotonic()
         if now - self.last_save >= self.settings.save_interval_seconds:
             self.last_save = now
             self.save_state(user_paused=False)
@@ -141,17 +143,13 @@ class GenerationTask:
             self.last_log = now
             self.log_progress()
 
-    def check_slot(self, slot, now):
+    def check_slot(self, slot):
         if not slot.pending:
-            if slot.settle_start == 0.0:
-                slot.settle_start = now
-                return
-            if now - slot.settle_start < self.settings.settle_seconds:
-                return
-            self.release_slot(slot)
-            self.mark_complete(slot.cell_index)
+            if self.ticks - slot.loaded_tick >= self.settle_ticks:
+                self.release_slot(slot)
+                self.mark_complete(slot.cell_index)
             return
-        if now < slot.deadline:
+        if self.ticks < slot.deadline:
             return
         self.release_slot(slot)
         if slot.cell_index in self.retried_cells:
@@ -170,14 +168,14 @@ class GenerationTask:
         slot.remaining.clear()
         slot.counted = set()
 
-    def fill_slots(self, now):
+    def fill_slots(self):
         loaded = None
         active_count = sum(1 for slot in self.slots if slot.active)
         ceiling = min(self.active_target, self.settings.max_active_areas, self.area_ceiling)
         for slot in self.slots:
             if self.task is None:
                 return
-            if slot.active or slot.freed_serial >= self.serial:
+            if slot.active or slot.freed_tick >= self.ticks:
                 continue
             if active_count >= ceiling:
                 return
@@ -191,8 +189,8 @@ class GenerationTask:
             remaining = {coord for coord in cell.chunk_coords() if coord in pending}
             slot.cell_index = cell_index
             slot.cell = cell
-            slot.deadline = now + self.settings.cell_timeout_seconds
-            slot.settle_start = 0.0
+            slot.deadline = self.ticks + self.timeout_ticks
+            slot.loaded_tick = self.ticks
             if not self.add_area(slot):
                 self.dispatch(f"execute in {self.dimension} run tickingarea remove {slot.name}")
                 self.handle_area_failure(active_count)
@@ -225,7 +223,8 @@ class GenerationTask:
             )
             self.pause(by_user=True)
 
-    def adjust_concurrency(self, now):
+    def adjust_concurrency(self):
+        now = time.monotonic()
         if now - self.last_load_check < LOAD_CHECK_SECONDS:
             return
         self.last_load_check = now
@@ -270,7 +269,7 @@ class GenerationTask:
     def release_slot(self, slot):
         self.remove_area(slot)
         slot.active = False
-        slot.freed_serial = self.serial
+        slot.freed_tick = self.ticks
 
     def mark_complete(self, cell_index):
         self.chunks_since_flush += self.plan.cells[cell_index].chunk_count
@@ -288,16 +287,20 @@ class GenerationTask:
             return True
         return self.finished and not any(slot.active for slot in self.slots)
 
-    def begin_flush(self, now):
+    def begin_flush(self):
         self.flushing = True
-        self.flush_deadline = now + FLUSH_TIMEOUT_SECONDS
+        self.flush_deadline = self.ticks + FLUSH_TIMEOUT_TICKS
+        self.next_flush_query = self.ticks + FLUSH_QUERY_TICKS
         self.dispatch("save hold")
 
-    def advance_flush(self, now):
+    def advance_flush(self):
+        if self.ticks < self.next_flush_query:
+            return
+        self.next_flush_query = self.ticks + FLUSH_QUERY_TICKS
         if self.flush_ready():
             self.end_flush()
             return
-        if now >= self.flush_deadline:
+        if self.ticks >= self.flush_deadline:
             self.plugin.logger.warning("World save did not confirm in time, resuming saves anyway")
             self.end_flush()
 
@@ -316,16 +319,15 @@ class GenerationTask:
             self.flushing = False
             self.dispatch("save resume")
 
-    def on_chunk_load(self, chunk_x, chunk_z, dimension_name):
-        if self.task is None:
-            return
-        if normalize_dimension_name(dimension_name) != self.dimension:
-            return
+    def on_chunk_load(self, chunk_x, chunk_z, dimension):
         coord = (chunk_x, chunk_z)
-        for slot in self.slots:
-            if not slot.active:
-                continue
+        waiting = [slot for slot in self.slots if slot.active and coord in slot.pending]
+        if not waiting or normalize_dimension_name(dimension) != self.dimension:
+            return
+        for slot in waiting:
             slot.pending.discard(coord)
+            if not slot.pending:
+                slot.loaded_tick = self.ticks
             if coord in slot.remaining:
                 slot.remaining.discard(coord)
                 if coord not in slot.counted:

@@ -82,5 +82,6 @@ class ChunkizePlugin(Plugin):
     @event_handler
     def on_chunk_load(self, event: ChunkLoadEvent):
         task = self.generation_task
-        if task is not None:
-            task.on_chunk_load(event.chunk.x, event.chunk.z, event.chunk.dimension)
+        if task is not None and task.running:
+            chunk = event.chunk
+            task.on_chunk_load(chunk.x, chunk.z, event.dimension)

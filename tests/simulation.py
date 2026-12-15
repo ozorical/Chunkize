@@ -79,8 +79,9 @@ class Logger:
 
 
 class World:
-    def __init__(self, seed=1, min_delay=1, max_delay=8, foreign_areas=0):
+    def __init__(self, seed=1, min_delay=1, max_delay=8, foreign_areas=0, capacity=None):
         self.random = random.Random(seed)
+        self.capacity = capacity
         self.min_delay = min_delay
         self.max_delay = max_delay
         self.foreign_areas = foreign_areas
@@ -97,6 +98,8 @@ class World:
         self.tick = 0
         self.holding = 0
         self.name_conflicts = 0
+        self.load_ticks = {}
+        self.holds = []
 
     def covered(self, coord):
         return any(coord in chunks for chunks in self.areas.values())
@@ -124,6 +127,9 @@ class World:
     def remove_area(self, name):
         if name not in self.areas:
             return False
+        chunks = self.areas[name]
+        if chunks <= self.loaded:
+            self.holds.append(self.tick - max(self.load_ticks[coord] for coord in chunks))
         self.pending_removals.append(name)
         return True
 
@@ -132,14 +138,21 @@ class World:
             self.areas.pop(name, None)
         self.pending_removals.clear()
         self.loaded = {coord for coord in self.loaded if self.covered(coord)}
+        budget = self.capacity
         for coord, due in list(self.queued.items()):
             if due > self.tick:
                 continue
+            if budget is not None:
+                if budget == 0:
+                    self.queued[coord] = self.tick + 1
+                    continue
+                budget -= 1
             del self.queued[coord]
             if not self.covered(coord):
                 continue
             self.loaded.add(coord)
             self.ever_loaded.add(coord)
+            self.load_ticks[coord] = self.tick
             self.load_counts[coord] = self.load_counts.get(coord, 0) + 1
             if self.listener is not None:
                 self.listener(coord[0], coord[1], "Overworld")

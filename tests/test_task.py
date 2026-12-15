@@ -6,6 +6,7 @@ import simulation
 from endstone_chunkize.generation import progress, task
 from endstone_chunkize.generation.plan import GenerationPlan
 from endstone_chunkize.generation.task import GenerationTask, build_task_from_state
+from endstone_chunkize.settings import Settings, write_mode
 
 
 @pytest.fixture
@@ -122,3 +123,14 @@ def test_area_names_are_never_reused_in_the_same_tick(tmp_path, clock):
     generation = make_task(plugin, radius=500)
     assert plugin.run(generation)
     assert plugin.world.name_conflicts == 0
+
+
+@pytest.mark.parametrize("mode", ["light", "medium", "intense"])
+def test_batches_hold_their_area_for_the_full_settle_time(tmp_path, clock, mode):
+    plugin = make_plugin(tmp_path, clock)
+    write_mode(str(tmp_path), mode)
+    plugin.settings = Settings(str(tmp_path))
+    generation = make_task(plugin, radius=400)
+    assert plugin.run(generation)
+    assert plugin.world.holds
+    assert min(plugin.world.holds) >= plugin.settings.settle_seconds * 20

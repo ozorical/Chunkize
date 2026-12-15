@@ -10,7 +10,6 @@ MODE_PRESETS = {
         "cellChunks": 8,
         "maxActiveAreas": 2,
         "settleSeconds": 3,
-        "checkIntervalTicks": 10,
         "targetMspt": 40.0,
         "flushIntervalChunks": 512,
     },
@@ -18,7 +17,6 @@ MODE_PRESETS = {
         "cellChunks": 8,
         "maxActiveAreas": 6,
         "settleSeconds": 2,
-        "checkIntervalTicks": 5,
         "targetMspt": 45.0,
         "flushIntervalChunks": 512,
     },
@@ -26,7 +24,6 @@ MODE_PRESETS = {
         "cellChunks": 8,
         "maxActiveAreas": 10,
         "settleSeconds": 1,
-        "checkIntervalTicks": 3,
         "targetMspt": 48.0,
         "flushIntervalChunks": 1024,
     },
@@ -123,9 +120,6 @@ class Settings:
         self.max_active_areas = clamp(int(generation.get("maxActiveAreas", preset["maxActiveAreas"])), 1, 10)
         self.min_active_areas = clamp(int(generation.get("minActiveAreas", 1)), 1, self.max_active_areas)
         self.target_mspt = clamp(float(generation.get("targetMspt", preset["targetMspt"])), 10.0, 50.0)
-        self.check_interval_ticks = clamp(
-            int(generation.get("checkIntervalTicks", preset["checkIntervalTicks"])), 1, 200
-        )
         self.cell_timeout_seconds = clamp(int(generation.get("cellTimeoutSeconds", 60)), 5, 3600)
         self.settle_seconds = clamp(int(generation.get("settleSeconds", preset["settleSeconds"])), 0, 600)
         self.max_radius = clamp(int(generation.get("maxRadius", 50000)), 16, 1000000)

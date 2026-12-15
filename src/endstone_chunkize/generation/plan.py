@@ -1,3 +1,6 @@
+from array import array
+
+
 def ring_cells(center_x, center_z, ring):
     if ring == 0:
         yield center_x, center_z
@@ -103,6 +106,27 @@ class CellPlan:
                 yield x, z
 
 
+class CellList:
+    def __init__(self, bounds):
+        self.bounds = bounds
+
+    def __len__(self):
+        return len(self.bounds) // 8
+
+    def __getitem__(self, index):
+        count = len(self)
+        if index < 0:
+            index += count
+        if not 0 <= index < count:
+            raise IndexError(index)
+        low_x, low_z, high_x, high_z, *area = self.bounds[index * 8 : index * 8 + 8]
+        return CellPlan(low_x, low_z, high_x, high_z, area)
+
+    def __iter__(self):
+        for index in range(len(self)):
+            yield self[index]
+
+
 class GenerationPlan:
     def __init__(self, center_x, center_z, radius, shape, cell_chunks, edge_margin=0, exclusion_radius=0):
         self.center_x = center_x
@@ -113,9 +137,14 @@ class GenerationPlan:
         self.edge_margin = edge_margin
         self.exclusion_radius = exclusion_radius
         self.zone = zone_chunks(exclusion_radius)
-        self.cells = []
-        self.total_chunks = 0
+        self.bounds = array("i")
+        self.prefix = array("q", [0])
         self.build_cells()
+        self.cells = CellList(self.bounds)
+        self.total_chunks = self.prefix[-1]
+
+    def chunks_before(self, index):
+        return self.prefix[index]
 
     def build_cells(self):
         min_chunk_x = (self.center_x - self.radius) >> 4
@@ -131,12 +160,14 @@ class GenerationPlan:
             center_cell_z - min_chunk_z // size,
             max_chunk_z // size - center_cell_z,
         )
+        total = 0
         for ring in range(max_ring + 1):
             for cell_x, cell_z in ring_cells(center_cell_x, center_cell_z, ring):
-                cell = self.clip_cell(cell_x, cell_z, min_chunk_x, max_chunk_x, min_chunk_z, max_chunk_z)
-                if cell is not None:
-                    self.cells.append(cell)
-                    self.total_chunks += cell.chunk_count
+                bounds = self.clip_cell(cell_x, cell_z, min_chunk_x, max_chunk_x, min_chunk_z, max_chunk_z)
+                if bounds is not None:
+                    self.bounds.extend(bounds)
+                    total += (bounds[2] - bounds[0] + 1) * (bounds[3] - bounds[1] + 1)
+                    self.prefix.append(total)
 
     def clip_cell(self, cell_x, cell_z, min_chunk_x, max_chunk_x, min_chunk_z, max_chunk_z):
         low_x = max(cell_x * self.cell_chunks, min_chunk_x)
@@ -150,12 +181,14 @@ class GenerationPlan:
             if bounds is None:
                 return None
             low_x, high_x, low_z, high_z = bounds
+        margin = self.edge_margin
+        if self.zone is None:
+            return low_x, low_z, high_x, high_z, low_x - margin, high_x + margin, low_z - margin, high_z + margin
         bounds = trim_to_zone(low_x, high_x, low_z, high_z, self.zone)
         if bounds is None:
             return None
         low_x, high_x, low_z, high_z = bounds
-        area = pad_outside_zone(low_x, high_x, low_z, high_z, self.edge_margin, self.zone)
-        margin = self.edge_margin
+        area = pad_outside_zone(low_x, high_x, low_z, high_z, margin, self.zone)
         if margin:
             area_low_x, area_high_x, area_low_z, area_high_z = area
             low_x = max(low_x, area_low_x + margin)
@@ -164,11 +197,15 @@ class GenerationPlan:
             high_z = min(high_z, area_high_z - margin)
             if low_x > high_x or low_z > high_z:
                 return None
-        return CellPlan(low_x, low_z, high_x, high_z, area)
+        return (low_x, low_z, high_x, high_z, *area)
 
     def clip_circle(self, low_x, high_x, low_z, high_z):
         if self.farthest_corner_inside(low_x, high_x, low_z, high_z):
             return low_x, high_x, low_z, high_z
+        nearest_x = min(max(self.center_x >> 4, low_x), high_x)
+        nearest_z = min(max(self.center_z >> 4, low_z), high_z)
+        if not self.chunk_inside_circle(nearest_x, nearest_z):
+            return None
         kept = [
             (x, z) for x in range(low_x, high_x + 1) for z in range(low_z, high_z + 1) if self.chunk_inside_circle(x, z)
         ]

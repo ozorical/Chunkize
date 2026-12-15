@@ -90,7 +90,7 @@ class GenerationTask:
         self.retried_cells.clear()
         self.retry_counted.clear()
         self.skipped = {index: count for index, count in self.skipped.items() if index < self.watermark}
-        self.chunks_done = sum(cell.chunk_count for cell in self.plan.cells[: self.watermark]) - self.skipped_chunks
+        self.chunks_done = self.plan.chunks_before(self.watermark) - self.skipped_chunks
 
     def start(self):
         if self.task is not None:

@@ -20,7 +20,7 @@ class ChunkizePlugin(Plugin):
                 "/chunkize (resume)<mode: ChunkizeResume>",
                 "/chunkize (cancel)<mode: ChunkizeCancel>",
                 "/chunkize (status)<mode: ChunkizeStatus>",
-                "/chunkize (config)<mode: ChunkizeConfig>",
+                "/chunkize (config)<mode: ChunkizeConfig> (light|medium|intense)[speed: ChunkizeSpeed]",
             ],
             "permissions": ["chunkize.command"],
         }

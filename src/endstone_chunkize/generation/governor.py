@@ -25,6 +25,6 @@ class Governor:
         self.limit = min(max(self.low, self.limit), self.ceiling)
         return self.limit
 
-    def area_limit_reached(self, active):
-        self.ceiling = active
-        self.limit = min(self.limit, active)
+    def area_limit_reached(self, occupied):
+        self.ceiling = occupied
+        self.limit = min(self.limit, occupied)

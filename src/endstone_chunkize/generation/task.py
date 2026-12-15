@@ -29,6 +29,11 @@ class AreaSlot:
         self.freed_tick = -1
         self.active = False
 
+    def reset(self):
+        self.pending = set()
+        self.remaining = set()
+        self.counted = set()
+
 
 class GenerationTask:
     def __init__(self, plugin, settings, plan, dimension, watermark=0, skipped=None, skipped_before=0):
@@ -114,6 +119,7 @@ class GenerationTask:
         self.stop_scheduler()
         self.release_slots()
         self.paused = True
+        self.waiting_for_players = False
         self.save_state(user_paused=by_user)
 
     def cancel(self):
@@ -131,11 +137,8 @@ class GenerationTask:
         self.abort_flush()
         for slot in self.slots:
             if slot.active:
-                self.remove_area(slot)
-            slot.active = False
-            slot.pending.clear()
-            slot.remaining.clear()
-            slot.counted = set()
+                self.release_slot(slot)
+            slot.reset()
         self.rewind()
 
     def tick(self):
@@ -186,7 +189,12 @@ class GenerationTask:
             self.plugin.logger.info("The server is empty, generation carries on")
 
     def step_aside(self):
-        self.release_slots()
+        self.abort_flush()
+        for slot in self.slots:
+            if slot.active:
+                self.release_slot(slot)
+                self.requeue(slot)
+        self.retry_queue.sort()
         self.waiting_for_players = True
         self.save_state(user_paused=False)
         self.plugin.logger.info("Players are online, generation waits until the server is empty")
@@ -204,30 +212,26 @@ class GenerationTask:
             skipped = slot.cell.chunk_count - len(slot.counted)
             self.skipped[slot.cell_index] = skipped
             self.plugin.logger.warning(f"Batch {slot.cell_index} timed out twice, skipping {skipped} chunks")
-            slot.pending.clear()
-            slot.remaining.clear()
-            slot.counted = set()
+            slot.reset()
             self.mark_complete(slot.cell_index)
             return
         self.retried_cells.add(slot.cell_index)
+        self.requeue(slot)
+
+    def requeue(self, slot):
         self.retry_queue.append(slot.cell_index)
         self.retry_counted[slot.cell_index] = slot.counted
-        slot.pending.clear()
-        slot.remaining.clear()
-        slot.counted = set()
+        slot.reset()
 
     def fill_slots(self):
         if self.ticks < self.next_area_attempt:
             return
         loaded = None
-        active_count = sum(1 for slot in self.slots if slot.active)
-        ceiling = self.governor.limit
+        occupied = sum(1 for slot in self.slots if slot.active or slot.freed_tick >= self.ticks)
         for slot in self.slots:
-            if self.task is None:
-                return
             if slot.active or slot.freed_tick >= self.ticks:
                 continue
-            if active_count >= ceiling:
+            if occupied >= self.governor.limit:
                 return
             cell_index = self.peek_next_cell()
             if cell_index is None:
@@ -243,7 +247,7 @@ class GenerationTask:
             slot.loaded_tick = self.ticks
             if not self.add_area(slot):
                 self.dispatch(f"execute in {self.dimension} run tickingarea remove {slot.name}")
-                self.handle_area_failure(active_count)
+                self.handle_area_failure(occupied)
                 return
             self.fail_streak = 0
             self.take_next_cell()
@@ -258,14 +262,14 @@ class GenerationTask:
                 self.chunks_done += len(already_loaded)
                 self.rate.record(len(already_loaded))
             slot.active = True
-            active_count += 1
+            occupied += 1
 
-    def handle_area_failure(self, active_count):
+    def handle_area_failure(self, occupied):
+        if occupied > 0:
+            self.governor.area_limit_reached(occupied)
+            return
         self.fail_streak += 1
         self.next_area_attempt = self.ticks + AREA_RETRY_TICKS
-        if active_count > 0:
-            self.governor.area_limit_reached(active_count)
-            return
         if self.fail_streak >= 5:
             self.plugin.logger.error(
                 "Could not create a ticking area, the world may be at its limit. "

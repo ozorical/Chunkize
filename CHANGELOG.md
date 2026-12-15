@@ -7,7 +7,7 @@
 - Added /chunkize bar, a boss bar with progress, speed and time left
 - Added pauseWhilePlayersOnline. Generation steps aside while anyone is online, saves its progress, and carries on once the server has been empty for resumeDelaySeconds
 - The generator runs every tick instead of every 3 to 10, and a batch's settle time starts the moment its last chunk loads, so a finished batch is replaced on the next tick instead of waiting for the next check. Settle and batch timeouts are counted in server ticks, so a lagging server waits longer instead of timing batches out
-- Ticking areas now ramp up with a slow start. The count doubles every 2 seconds while the server has headroom, reaching full speed in seconds instead of the ~45 seconds the old one at a time ramp took, then grows one at a time near the limit and halves under heavy load. Hitting the world's ticking area limit backs off for a second instead of retrying every check
+- Ticking areas now ramp up with a slow start. The count doubles every 2 seconds while the server has headroom, reaching full speed in seconds instead of up to 45 seconds with the old one at a time ramp, then grows one at a time near the limit and halves under heavy load. When something else uses part of the world's ten ticking areas, Chunkize settles on what is left without slowing down
 - Big runs plan faster and use far less memory. A 50,000 block radius went from 219 MB to 25 MB, and a circle that size plans in 1.2 seconds instead of 3.5, so /chunkize start stalls the server for a fraction of the time
 - Fixed the console rejecting /chunkize config <mode> (#8)
 - Fixed a batch that timed out and was retried counting its chunks twice, which could show 100% before the run was done

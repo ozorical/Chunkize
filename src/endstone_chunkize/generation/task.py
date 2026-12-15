@@ -20,6 +20,7 @@ class AreaSlot:
         self.cell = None
         self.pending = set()
         self.remaining = set()
+        self.counted = set()
         self.deadline = 0.0
         self.settle_start = 0.0
         self.active = False
@@ -37,6 +38,7 @@ class GenerationTask:
         self.completed_ahead = set()
         self.retry_queue = []
         self.retried_cells = set()
+        self.retry_counted = {}
         self.slots = [AreaSlot(f"chunkize{index}") for index in range(settings.max_active_areas)]
         self.chunks_done = sum(cell.chunk_count for cell in plan.cells[:watermark])
         self.skipped_chunks = skipped_chunks
@@ -74,6 +76,7 @@ class GenerationTask:
         self.completed_ahead.clear()
         self.retry_queue.clear()
         self.retried_cells.clear()
+        self.retry_counted.clear()
         self.chunks_done = sum(cell.chunk_count for cell in self.plan.cells[: self.watermark])
         self.active_target = self.settings.min_active_areas
         self.area_ceiling = self.settings.max_active_areas
@@ -110,11 +113,13 @@ class GenerationTask:
             slot.active = False
             slot.pending.clear()
             slot.remaining.clear()
+            slot.counted = set()
             slot.settle_start = 0.0
         self.next_cell = self.watermark
         self.completed_ahead.clear()
         self.retry_queue.clear()
         self.retried_cells.clear()
+        self.retry_counted.clear()
 
     def tick(self):
         self.serial += 1
@@ -155,18 +160,20 @@ class GenerationTask:
             return
         self.release_slot(slot)
         if slot.cell_index in self.retried_cells:
-            self.skipped_chunks += len(slot.remaining)
-            self.plugin.logger.warning(
-                f"Batch {slot.cell_index} timed out twice, skipping {len(slot.remaining)} chunks"
-            )
+            skipped = slot.cell.chunk_count - len(slot.counted)
+            self.skipped_chunks += skipped
+            self.plugin.logger.warning(f"Batch {slot.cell_index} timed out twice, skipping {skipped} chunks")
             slot.pending.clear()
             slot.remaining.clear()
+            slot.counted = set()
             self.mark_complete(slot.cell_index)
             return
         self.retried_cells.add(slot.cell_index)
         self.retry_queue.append(slot.cell_index)
+        self.retry_counted[slot.cell_index] = slot.counted
         slot.pending.clear()
         slot.remaining.clear()
+        slot.counted = set()
 
     def fill_slots(self, now):
         loaded = None
@@ -199,10 +206,14 @@ class GenerationTask:
             self.take_next_cell()
             slot.pending = pending
             slot.remaining = remaining
-            already_loaded = cell.chunk_count - len(remaining)
+            slot.counted = self.retry_counted.pop(cell_index, set())
+            already_loaded = [
+                coord for coord in cell.chunk_coords() if coord not in remaining and coord not in slot.counted
+            ]
             if already_loaded:
-                self.chunks_done += already_loaded
-                self.rate.record(already_loaded)
+                slot.counted.update(already_loaded)
+                self.chunks_done += len(already_loaded)
+                self.rate.record(len(already_loaded))
             slot.active = True
             active_count += 1
 
@@ -322,8 +333,10 @@ class GenerationTask:
             slot.pending.discard(coord)
             if coord in slot.remaining:
                 slot.remaining.discard(coord)
-                self.chunks_done += 1
-                self.rate.record(1)
+                if coord not in slot.counted:
+                    slot.counted.add(coord)
+                    self.chunks_done += 1
+                    self.rate.record(1)
 
     def loaded_chunk_set(self):
         dimension = self.resolve_dimension()

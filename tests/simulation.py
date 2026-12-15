@@ -100,6 +100,7 @@ class World:
         self.name_conflicts = 0
         self.load_ticks = {}
         self.holds = []
+        self.area_history = []
 
     def covered(self, coord):
         return any(coord in chunks for chunks in self.areas.values())
@@ -134,6 +135,7 @@ class World:
         return True
 
     def advance(self):
+        self.area_history.append(len(self.areas))
         for name in self.pending_removals:
             self.areas.pop(name, None)
         self.pending_removals.clear()
@@ -197,11 +199,17 @@ class Console:
 
 class Server:
     def __init__(self, world):
+        self.world = world
         self.scheduler = Scheduler()
         self.level = Level(world)
-        self.average_mspt = 20.0
+        self.mspt_base = 20.0
+        self.mspt_per_area = 0.0
         self.online_players = []
         self.broadcasts = []
+
+    @property
+    def average_mspt(self):
+        return self.mspt_base + self.mspt_per_area * len(self.world.areas)
 
     def broadcast_message(self, message):
         self.broadcasts.append(message)

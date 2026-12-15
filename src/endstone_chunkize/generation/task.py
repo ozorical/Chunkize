@@ -1,5 +1,6 @@
 import time
 
+from endstone_chunkize.generation.governor import Governor
 from endstone_chunkize.generation.plan import GenerationPlan
 from endstone_chunkize.generation.progress import RateTracker
 from endstone_chunkize.util.dimensions import normalize_dimension_name
@@ -10,7 +11,8 @@ AREA_NAMES = tuple(f"chunkize{index}" for index in range(10))
 FLUSH_TIMEOUT_TICKS = 60 * TICKS_PER_SECOND
 FLUSH_QUERY_TICKS = 5
 FLUSH_READY_MARKERS = ("commands.save-all.success", "ready to be copied")
-LOAD_CHECK_SECONDS = 5.0
+LOAD_CHECK_TICKS = 40
+AREA_RETRY_TICKS = 20
 
 
 class AreaSlot:
@@ -49,16 +51,19 @@ class GenerationTask:
         self.paused = False
         self.ticks = 0
         self.fail_streak = 0
+        self.next_area_attempt = 0
         self.chunks_since_flush = 0
         self.flushing = False
         self.flush_deadline = 0
         self.next_flush_query = 0
-        self.active_target = settings.min_active_areas
-        self.area_ceiling = settings.max_active_areas
-        self.last_load_check = time.monotonic()
+        self.governor = self.new_governor()
+        self.next_load_check = 0
         self.started_at = time.monotonic()
         self.last_save = time.monotonic()
         self.last_log = time.monotonic()
+
+    def new_governor(self):
+        return Governor(self.settings.min_active_areas, self.settings.max_active_areas, self.settings.target_mspt)
 
     @property
     def running(self):
@@ -78,12 +83,12 @@ class GenerationTask:
         self.retried_cells.clear()
         self.retry_counted.clear()
         self.chunks_done = sum(cell.chunk_count for cell in self.plan.cells[: self.watermark])
-        self.active_target = self.settings.min_active_areas
-        self.area_ceiling = self.settings.max_active_areas
+        self.governor = self.new_governor()
+        self.next_load_check = self.ticks + LOAD_CHECK_TICKS
+        self.next_area_attempt = self.ticks
         self.started_at = time.monotonic()
         self.last_save = time.monotonic()
         self.last_log = time.monotonic()
-        self.last_load_check = time.monotonic()
         self.clear_stale_areas()
         self.task = self.plugin.server.scheduler.run_task(self.plugin, self.tick, delay=1, period=1)
 
@@ -169,9 +174,11 @@ class GenerationTask:
         slot.counted = set()
 
     def fill_slots(self):
+        if self.ticks < self.next_area_attempt:
+            return
         loaded = None
         active_count = sum(1 for slot in self.slots if slot.active)
-        ceiling = min(self.active_target, self.settings.max_active_areas, self.area_ceiling)
+        ceiling = self.governor.limit
         for slot in self.slots:
             if self.task is None:
                 return
@@ -212,9 +219,9 @@ class GenerationTask:
 
     def handle_area_failure(self, active_count):
         self.fail_streak += 1
+        self.next_area_attempt = self.ticks + AREA_RETRY_TICKS
         if active_count > 0:
-            self.area_ceiling = active_count
-            self.active_target = active_count
+            self.governor.area_limit_reached(active_count)
             return
         if self.fail_streak >= 5:
             self.plugin.logger.error(
@@ -224,33 +231,10 @@ class GenerationTask:
             self.pause(by_user=True)
 
     def adjust_concurrency(self):
-        now = time.monotonic()
-        if now - self.last_load_check < LOAD_CHECK_SECONDS:
+        if self.ticks < self.next_load_check:
             return
-        self.last_load_check = now
-        mspt = self.server_mspt()
-        if mspt is None or mspt <= 0.0:
-            self.active_target = min(self.settings.max_active_areas, self.area_ceiling)
-            return
-        target = self.settings.target_mspt
-        if mspt > target:
-            step = 2 if mspt > target * 1.3 else 1
-            self.active_target -= step
-        elif mspt < target * 0.8:
-            if (
-                self.active_target >= min(self.settings.max_active_areas, self.area_ceiling)
-                and self.area_ceiling < self.settings.max_active_areas
-            ):
-                self.area_ceiling += 1
-            self.active_target += 1
-        upper = min(self.settings.max_active_areas, self.area_ceiling)
-        self.active_target = max(self.settings.min_active_areas, min(self.active_target, upper))
-
-    def server_mspt(self):
-        try:
-            return float(self.plugin.server.average_mspt)
-        except (AttributeError, TypeError, ValueError):
-            return None
+        self.next_load_check = self.ticks + LOAD_CHECK_TICKS
+        self.governor.observe(self.plugin.server.average_mspt)
 
     def peek_next_cell(self):
         if self.retry_queue:
@@ -418,11 +402,9 @@ class GenerationTask:
             if self.flushing:
                 lines.append("Flushing world save to disk")
             active_count = sum(1 for slot in self.slots if slot.active)
-            mspt = self.server_mspt()
-            load = f"{mspt:.0f} ms/tick" if mspt is not None else "unknown"
             lines.append(
-                f"Active areas: {active_count} (target {self.active_target} of {self.settings.max_active_areas}), "
-                f"server load {load}"
+                f"Active areas: {active_count} (target {self.governor.limit} of {self.settings.max_active_areas}), "
+                f"server load {self.plugin.server.average_mspt:.1f} ms/tick"
             )
         lines.append(
             f"Center: {self.plan.center_x}, {self.plan.center_z} | "

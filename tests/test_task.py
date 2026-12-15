@@ -134,3 +134,24 @@ def test_batches_hold_their_area_for_the_full_settle_time(tmp_path, clock, mode)
     assert plugin.run(generation)
     assert plugin.world.holds
     assert min(plugin.world.holds) >= plugin.settings.settle_seconds * 20
+
+
+def test_governor_settles_below_the_tick_target(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    plugin.server.mspt_base = 10.0
+    plugin.server.mspt_per_area = 6.0
+    generation = make_task(plugin, radius=1200)
+    assert plugin.run(generation)
+    history = plugin.world.area_history
+    settled = history[len(history) // 4 : len(history) * 3 // 4]
+    assert max(history) <= plugin.settings.max_active_areas
+    assert 4 <= sum(settled) / len(settled) <= 6
+
+
+def test_governor_ramps_up_within_seconds(tmp_path, clock):
+    plugin = make_plugin(tmp_path, clock)
+    generation = make_task(plugin, radius=1200)
+    assert plugin.run(generation)
+    history = plugin.world.area_history
+    first_full = history.index(plugin.settings.max_active_areas)
+    assert first_full <= 10 * 20

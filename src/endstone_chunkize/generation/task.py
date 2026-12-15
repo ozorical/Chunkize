@@ -51,6 +51,7 @@ class GenerationTask:
         self.rate = RateTracker()
         self.task = None
         self.paused = False
+        self.cancelled = False
         self.ticks = 0
         self.fail_streak = 0
         self.next_area_attempt = 0
@@ -116,6 +117,7 @@ class GenerationTask:
         self.save_state(user_paused=by_user)
 
     def cancel(self):
+        self.cancelled = True
         self.stop_scheduler()
         self.release_slots()
         self.plugin.progress_store.clear()

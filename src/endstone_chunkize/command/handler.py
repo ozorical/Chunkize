@@ -14,7 +14,9 @@ USAGE_LINES = [
     "/chunkize resume",
     "/chunkize cancel",
     "/chunkize status",
-    "/chunkize config",
+    "/chunkize config [light|medium|intense]",
+    "/chunkize bar",
+    "/chunkize map",
 ]
 
 
@@ -44,6 +46,10 @@ def handle_command(plugin, sender, args):
         return handle_status(plugin, sender)
     if action == "config":
         return handle_config(plugin, sender, args[1:])
+    if action == "bar":
+        return handle_bar(plugin, sender)
+    if action == "map":
+        return handle_map(plugin, sender)
     for line in USAGE_LINES:
         sender.send_message(line)
     return True
@@ -73,7 +79,10 @@ def show_config_form(plugin, player):
     current = plugin.settings.mode
     form = ActionForm(
         title="Chunkize speed",
-        content=f"Current mode: {ColorFormat.YELLOW}{current}{ColorFormat.RESET}\n\nChoose how fast to pregenerate. Faster modes work the server harder.",
+        content=(
+            f"Current mode: {ColorFormat.YELLOW}{current}{ColorFormat.RESET}\n\n"
+            "Choose how fast to pregenerate. Faster modes work the server harder."
+        ),
     )
     for mode in MODE_ORDER:
         label = f"{mode.capitalize()}\n{MODE_RATES[mode]}"
@@ -112,7 +121,8 @@ def handle_start(plugin, sender, params):
     if radius > plugin.settings.max_radius:
         send_error(
             sender,
-            f"Radius is capped at {format_number(plugin.settings.max_radius)} blocks, raise maxRadius in config.toml to go further",
+            f"Radius is capped at {format_number(plugin.settings.max_radius)} blocks, "
+            "raise maxRadius in config.toml to go further",
         )
         return True
     dimension = None
@@ -166,16 +176,19 @@ def handle_start(plugin, sender, params):
     task.start()
     send_info(
         sender,
-        f"{ColorFormat.GREEN}Started pregenerating a {shape} of radius {format_number(radius)} around {center_x}, {center_z} in {dimension}",
+        f"{ColorFormat.GREEN}Started pregenerating a {shape} of radius {format_number(radius)} "
+        f"around {center_x}, {center_z} in {dimension}",
     )
     send_info(
         sender,
-        f"{format_number(plan.total_chunks)} chunks queued across {format_number(len(plan.cells))} batches in {plugin.settings.mode} mode, check /chunkize status anytime",
+        f"{format_number(plan.total_chunks)} chunks queued across {format_number(len(plan.cells))} batches "
+        f"in {plugin.settings.mode} mode, check /chunkize status or /chunkize map anytime",
     )
     if plan.exclusion_radius:
         send_info(
             sender,
-            f"CRABSMP mode is on, everything within {format_number(plan.exclusion_radius)} blocks of 0, 0 is left untouched",
+            f"CRABSMP mode is on, everything within {format_number(plan.exclusion_radius)} blocks "
+            "of 0, 0 is left untouched",
         )
     if plugin.settings.pause_while_players_online:
         send_info(sender, "pauseWhilePlayersOnline is on, so generation runs while the server is empty")
@@ -247,4 +260,27 @@ def handle_status(plugin, sender):
         sender.send_message("Run /chunkize resume to continue")
         return True
     send_info(sender, "No generation task is running")
+    return True
+
+
+def handle_bar(plugin, sender):
+    if not isinstance(sender, Player):
+        send_error(sender, "The progress bar is shown in game, run /chunkize bar as a player")
+        return True
+    if plugin.progress_bar.toggle(sender):
+        plugin.refresh_displays()
+        send_info(sender, "Progress bar on, run /chunkize bar again to hide it")
+    else:
+        send_info(sender, "Progress bar off")
+    return True
+
+
+def handle_map(plugin, sender):
+    if not isinstance(sender, Player):
+        send_error(sender, "The progress map is an item, run /chunkize map as a player")
+        return True
+    if not plugin.progress_map.give(sender):
+        send_error(sender, "Your inventory is full, make room and run /chunkize map again")
+        return True
+    send_info(sender, "Here is a live map of the run. Green is done, yellow is generating, grey is still to come")
     return True
